@@ -4,9 +4,9 @@ This public repository contains only trusted publishing code. Blog content, imag
 
 ## 人与 LLM 的日常流程
 
-新流程见 [CONTENT-PUBLICATION.md](docs/CONTENT-PUBLICATION.md)：LLM 提交纯内容 PR → 两套 PR CI 通过后由授权本地入口合并 → 两目标 main CI 和私有归档 → 自动预览验收 → Pages / 香港发布 → 独立线上验收。`content-policy.json.enabled` 决定是否启用；接入验收前保持关闭。GitHub schedule 每15分钟检查，可能延迟。
+新流程见 [CONTENT-PUBLICATION.md](docs/CONTENT-PUBLICATION.md)：LLM 提交内容、样式或前端交互 PR → 两套 PR CI 通过后由授权本地入口合并 → 两目标 main CI 和私有归档 → 自动预览验收 → Pages / 香港发布 → 独立线上验收。`content-policy.json.enabled` 决定是否启用；接入验收前保持关闭。本机合并后立即发送事件，GitHub 每 15 分钟计划兜底检查，可能延迟。
 
-代码、配置、服务升级仍使用原人工审批工作流；自动内容入口不降低旧环境的审批规则。正式 `.com` DNS 切换是独立步骤，Pages 项目验收不能冒充正式域验收。
+其余代码、配置、服务升级仍使用原人工审批工作流；自动内容入口不降低旧环境的审批规则。正式 `.com` DNS 切换是独立步骤，Pages 项目验收不能冒充正式域验收。
 
 ## 权限与一次性设置
 

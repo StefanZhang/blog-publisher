@@ -3,10 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
+import {verifyFrontendChecks} from './frontend-checks.mjs';
 import {mergedRun} from './candidate-run.mjs';
 import {sourceStage} from './source-stage.mjs';
 import {readProtection,verifyControllerChecks} from './protection.mjs';
-import {assertAutoContext,assertAutoEnvironment,assertContentTree,assertMergeApproval,assertPair,assertRemoteCoverage} from './content-policy.mjs';
+import {assertAutoContext,assertAutoEnvironment,assertContentTree,assertMergeApproval,assertPair,assertRemoteCoverage,readSourceTree} from './content-policy.mjs';
 import {isChapterMigration,originalChapterChanges,assertOriginalChapterApproval} from './chapter-migration.mjs';
 import {assertReadinessApproval} from './content-readiness.mjs';
 import {canonicalIds,assertLikesPolicy,prepareWorker,publishWorker,verifyReadiness,execute} from './likes-deploy.mjs';
@@ -64,12 +65,13 @@ export async function main(env=process.env) {
     await summary(env,'Superseded source event. Nothing deployed.');await output(env,{eligible:false});return;
   }
   const chapterMigration=isChapterMigration(config,sourceCommit);
-  if(sourceCommit===config.baselineCommit&&!chapterMigration){await summary(env,'Reviewed baseline itself is not a new content PR. Nothing deployed.');await output(env,{eligible:false});return;}
+  if(sourceCommit===config.baselineCommit&&!chapterMigration){await summary(env,'Reviewed baseline itself is not a new PR. Nothing deployed.');await output(env,{eligible:false});return;}
   if(mode==='publish'&&sourceCommit!==env.EXPECTED_SOURCE)throw Error('Source changed since inspection');
-  async function tree(commit){const c=await api('git/commits/'+commit);if(c.sha!==commit||!/^[a-f0-9]{40}$/.test(c.tree?.sha||''))throw Error('Invalid Git tree identity');const t=await api('git/trees/'+c.tree.sha+'?recursive=1');if(t.sha!==c.tree.sha)throw Error('Git tree mismatch');return t;}
+  const tree=commit=>readSourceTree(api,commit);
   const baselineTree=tree(config.baselineCommit);
   const [baseline,current]=await Promise.all([baselineTree,chapterMigration?baselineTree:tree(sourceCommit)]);
-  try{assertContentTree(baseline,current,config);}catch(error){if(mode==='publish')throw error;await summary(env,'Automatic publication blocked: '+error.message);await output(env,{eligible:false});return;}
+  let source;
+  try{source=assertContentTree(baseline,current,config);}catch(error){if(mode==='publish')throw error;await summary(env,'Automatic publication blocked: '+error.message);await output(env,{eligible:false});return;}
   const prior=await api('deployments?environment=dual-request&per_page=100',true);
   const duplicate=prior.find(d=>{const p=typeof d.payload==='string'?JSON.parse(d.payload):d.payload;return p?.sourceCommit===sourceCommit;});
   if(mode==='inspect'&&duplicate&&env.RETRY!=='true'){await summary(env,'This source commit already has a publication attempt. Check its final online result; explicit retry required after failure.');await output(env,{eligible:false});return;}
@@ -87,24 +89,26 @@ export async function main(env=process.env) {
   if(runs.cn.head_sha!==sourceCommit||runs.com.head_sha!==sourceCommit)throw Error('Build targets do not match the same main');
   if(mode==='inspect')await protect();
   const originalFiles=chapterMigration?await originalChapterChanges({api,readTree:tree,currentTree:current,config,commit:sourceCommit}):null;
-  const packages={};
+  const packages={},proofs={};
   for(const target of ['cn','com']) {
     packages[target]=await stages[target].download(runs[target]);
     const report=name=>readJSON(path.join(packages[target].release,'reports',name));
     const proof=await report('merge-approval.json');
+    proofs[target]=proof;
     if(chapterMigration){
-      assertReadinessApproval(proof,runs[target],config);
+      assertReadinessApproval(proof,runs[target],config,source);
       assertOriginalChapterApproval(await report('wardley-merge-approval.json'),runs[target],config,originalFiles);
-    } else assertMergeApproval(proof,runs[target],config);
+    } else assertMergeApproval(proof,runs[target],config,source);
   }
-  assertPair(packages.cn.record,packages.com.record);
+  assertPair(packages.cn.record,packages.com.record,source);
+  await verifyFrontendChecks(api,proofs.cn,proofs.com,prior,env.GITHUB_SHA);
   const identity={sourceCommit,cnAttempt:String(runs.cn.run_attempt),comAttempt:String(runs.com.run_attempt),cnRun:String(runs.cn.id),comRun:String(runs.com.id),cnHash:packages.cn.record.artifactHash,comHash:packages.com.record.artifactHash};
   if(mode==='inspect') {
     if((await api('branches/main')).commit.sha!==sourceCommit)throw Error('Source changed before recording a publication request');
-    const ledger=await api('deployments',true,{ref:env.GITHUB_SHA,environment:'dual-request',auto_merge:false,required_contexts:[],transient_environment:true,payload:identity,description:'Owner-authorized content: paired builds awaiting automated acceptance'});
+    const ledger=await api('deployments',true,{ref:env.GITHUB_SHA,environment:'dual-request',auto_merge:false,required_contexts:[],transient_environment:true,payload:identity,description:'Owner-authorized site: paired builds awaiting automated acceptance'});
     await api('deployments/'+ledger.id+'/statuses',true,{state:'queued',log_url:'https://github.com/'+REPO+'/actions/runs/'+env.GITHUB_RUN_ID,description:'Content/tree/merge provenance checked; publication pending'});
     await output(env,{eligible:true,...identity,ledgerId:ledger.id});
-    await summary(env,'Owner-authorized content accepted. Source '+sourceCommit+'. Two sealed target packages; no rebuild.');return;
+    await summary(env,'Owner-authorized site accepted. Source '+sourceCommit+'. Two sealed target packages; no rebuild.');return;
   }
   if(env.CN_ATTEMPT!==identity.cnAttempt||env.COM_ATTEMPT!==identity.comAttempt||env.CN_HASH!==identity.cnHash||env.COM_HASH!==identity.comHash||env.CN_RUN!==identity.cnRun||env.COM_RUN!==identity.comRun)throw Error('Inspected paired package identity changed');
   if(!/^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'')||!env.CLOUDFLARE_API_TOKEN||!env.CLOUDFLARE_LIKES_API_TOKEN)throw Error('Missing content-auto environment credentials');

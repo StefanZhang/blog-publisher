@@ -37,13 +37,17 @@
     "scripts/check-source-images.mjs": "772bee410a0ff3abf66cd9e2e119f5bfbb9fdefd7daf7be591b68583510d8f58",
     "scripts/check-notes-images.mjs": "296afd6b7641057c484978ea80bbb371e1f5353f88d6988588b9ad98aa1c0181",
     "scripts/lib/notes-images.mjs": "0fd2af54b5ef519e0924954546f677ee80a3fda4f972e3097e4f3e3a4563b65e",
-    "scripts/release/content-approval.mjs": "bb62c657867034af3ec8bdee370ef396257907ce70ab47f7048b778a96d8025e",
+    "scripts/release/content-approval.mjs": "6349fd3ff4f169a4166dfe2aa08abb0eba7672d22f7a88f54e64353ab0591791",
     "package.json": "6dcd1e312fbe534dfe2428d6a21a5628ed7c832313a599abb11b33e9de29e46d",
     "scripts/check-image-identities.mjs": "579a6fec138b0a43d42850b97cf479ad42b90d3b3f1876de83fdd01c06e9257d",
     "scripts/check-image-fidelity.mjs": "9f2244f13993edd7fcd16728004d0638631fa1809135cab6c6cee33452bb97e8",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
-    ".github/actions/check-sealed-site/action.yml": "113ff9b1b929be926457d0f6c806af44227c9902faee277c0d1d24381e7137c7",
-    "scripts/release/merge-content.mjs": "e4f86750d9fda632f50be4b212d959564aeeaf541394282971754d643c0f2604",
-    "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328"
+    ".github/actions/check-sealed-site/action.yml": "f7e399b50f39bc889fc8eeb5506b864cbeb0fc98f7ca9a71971ad139cb1e42ef",
+    "scripts/release/merge-content.mjs": "ca5d4a2c7b2e48ad9818725e0d3136ad9ec3361e25ae3487c9c05630c0f9b29a",
+    "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328",
+    "scripts/release/frontend-policy.mjs": "b13f3da0b0d1195af8ca4240d4b504275cf8a3ecafda057b97cf108773ca25ed",
+    "scripts/release/ci-build.sh": "a1aad109b707b9da85899dd599e9ef394495b142e8e68bc755c477b6206394af",
+    "scripts/release/ci-output.mjs": "5aef3afb95d36f7cd8df88e70cbb7290fbb201ed08c32a7e598b45d38b88eb74",
+    "scripts/release/serve.mjs": "c1dcd0a482eb4417d9ff8ee19cb41f1b3e54ca1ecb23b7558d051cf9b5c59157"
   }
 }
