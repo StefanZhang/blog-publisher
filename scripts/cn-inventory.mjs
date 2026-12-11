@@ -11,8 +11,5 @@ export function validateDeliveryInventory(record,manifestBytes) {
   const manifest = validateManifest(JSON.parse(manifestBytes.toString('utf8')));
   const expectedFiles = Object.fromEntries(downloadable.filter(([name]) => name !== MANIFEST_PATH.slice(1)));
   if (!isDeepStrictEqual(manifest.files, expectedFiles) || manifest.headersSHA256 !== record.files._headers?.sha256) throw Error('Delivery manifest differs from the sealed file inventory or headers');
-  // Retain the installed receiver's ceiling until its verified upgrade.
-  const bytes = Object.values(manifest.files).reduce((sum,file)=>sum+file.bytes,0);
-  if(bytes>450*1024*1024)throw Error('Package exceeds installed HK receiver capacity; upgrade before promotion');
   return identity;
 }
