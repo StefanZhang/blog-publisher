@@ -30,6 +30,7 @@ async function main(){
       if(!/^\d+$/.test(evidence[target+'Run']||'')||!/^[a-f0-9]{64}$/.test(evidence[target+'Hash']||''))throw Error('Invalid paired source identity');
       const sourceRun=await stages[target].api('actions/runs/'+evidence[target+'Run']);
       assertRun(sourceRun,evidence.sourceCommit,policies[target]);
+      if(evidence[target+'Attempt'] && String(sourceRun.run_attempt)!==evidence[target+'Attempt'])throw Error('Source attempt changed since publication');
       packages[target]=await stages[target].download(sourceRun);
       if(packages[target].record.artifactHash!==evidence[target+'Hash'])throw Error('Online package identity changed');
     }

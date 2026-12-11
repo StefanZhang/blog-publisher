@@ -5,6 +5,10 @@ on:
     - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
+      source_commit:
+        description: Exact source main after a content merge; wait for both push archives
+        type: string
+        required: false
       readiness_only:
         description: Read-only credentials and paired archive integration test; no publication
         type: boolean
@@ -20,9 +24,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inspect:
+    env:
+      SOURCE_EVENT: ${{ inputs.source_commit }}
     if: github.ref == 'refs/heads/main' && !inputs.readiness_only
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 68
     permissions:
       contents: read
       checks: read
@@ -31,7 +37,9 @@ jobs:
       eligible: ${{ steps.inspect.outputs.eligible }}
       sourceCommit: ${{ steps.inspect.outputs.sourceCommit }}
       cnRun: ${{ steps.inspect.outputs.cnRun }}
+      cnAttempt: ${{ steps.inspect.outputs.cnAttempt }}
       comRun: ${{ steps.inspect.outputs.comRun }}
+      comAttempt: ${{ steps.inspect.outputs.comAttempt }}
       cnHash: ${{ steps.inspect.outputs.cnHash }}
       comHash: ${{ steps.inspect.outputs.comHash }}
       ledgerId: ${{ steps.inspect.outputs.ledgerId }}
@@ -49,6 +57,8 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           RETRY: ${{ inputs.retry }}
   publish:
+    env:
+      SOURCE_EVENT: ${{ inputs.source_commit }}
     needs: inspect
     if: needs.inspect.outputs.eligible == 'true'
     runs-on: ubuntu-24.04
@@ -70,9 +80,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          RETRY: ${{ inputs.retry }}
           EXPECTED_SOURCE: ${{ needs.inspect.outputs.sourceCommit }}
           CN_RUN: ${{ needs.inspect.outputs.cnRun }}
+          CN_ATTEMPT: ${{ needs.inspect.outputs.cnAttempt }}
           COM_RUN: ${{ needs.inspect.outputs.comRun }}
+          COM_ATTEMPT: ${{ needs.inspect.outputs.comAttempt }}
           CN_HASH: ${{ needs.inspect.outputs.cnHash }}
           COM_HASH: ${{ needs.inspect.outputs.comHash }}
           LEDGER_ID: ${{ needs.inspect.outputs.ledgerId }}

@@ -43,7 +43,7 @@
     "scripts/check-image-fidelity.mjs": "9f2244f13993edd7fcd16728004d0638631fa1809135cab6c6cee33452bb97e8",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
     ".github/actions/check-sealed-site/action.yml": "113ff9b1b929be926457d0f6c806af44227c9902faee277c0d1d24381e7137c7",
-    "scripts/release/merge-content.mjs": "edff80dd19b0428909f19677604b48b787b435d4cf65cb1a603b90a3e86bd7f1",
+    "scripts/release/merge-content.mjs": "e4f86750d9fda632f50be4b212d959564aeeaf541394282971754d643c0f2604",
     "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328"
   }
 }

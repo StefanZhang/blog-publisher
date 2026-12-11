@@ -11,7 +11,7 @@
 1. LLM 在私库 `StefanZhang/stefans_blog` 创建分支、修改正文 HTML 和新增本地源图片、提交 PR；不直接推 main，不改发布器，不持有部署、SSH、DNS、D1 或 owner 凭据。
 2. 两份可信 PR CI 均通过后，使用私库的 `scripts/release/merge-content.mjs` 入口合并该 PR。入口核对待发 head 与当前 main，使用已授权账号操作。Stefan 也可在 GitHub 使用 squash merge 或 merge commit。凭据留在本地受控环境，发布器仅持有私库读权限。
 3. main CI 从同一个源码 commit 分别构建 `.com` 和 `.cn`。每套候选归档作业在本机验收后直接写入源码私库 Release，再下载核对 ZIP。两套作业都成功后，发布器按运行编号、重试次数、源码提交和 SHA-256 读取各自的包。
-4. `publish-content-dual` 每15分钟检查一次；GitHub schedule 可能延迟。无变化退出，不要求每天点审批。受保护的固定发布器检查指定账号的合并记录、整棵非内容源码树的固定摘要、私有包 SHA、工具链、控制文件、两包 commit 和文章 ID 集合。
+4. 本机合并入口通过 workflow_dispatch 立即通知 `publish-content-dual`，携带合并后的完整 SHA。只对仍是 main 的内容提交等待最多 50 分钟，核对两条 push 工作流最新一次成功的 archive，不回退旧成功记录。定时检查每 15 分钟计划一次，作为网页手工合并及事件漏发的兜底，实际可能延迟。发布锁共用，并发排队可能由更新的任务替代。兜底检查遇到尚无发布记录的合规新内容时也等待同一对归档，发布阶段立即复核。无变化退出，不要求每天点审批。受保护的固定发布器检查指定账号的合并记录、整棵非内容源码树的固定摘要、私有包 SHA、工具链、控制文件、两包 commit 和文章 ID 集合。
 5. 如有新文章 ID，先以固定已审阅 Worker 代码更新 known-ids（不改 SALT、数据库、schema、路由、定时清理）；ID 不变则不上传 Worker。之后分别做两包固定预览和 alias 的完整资源/历史路径验收、noindex 和互动服务检查。
 6. 上传原 `.com` 封存包到 Pages main，逐文件检查；通过后把 `.cn` 固定预览、manifest、来源和 hash 交给香港接收器。接收器等待整个发布 run 成功，匿名取回并验证文件，原子切换站点目录。无 SSH 发布密钥。
 7. 独立的 `CN installation identity` 工作流等待香港安装身份，再逐文件检查两站、历史/query URL 和互动服务；查看 `dual-online-<run>` 回执 `passed=true` 才表示本次两目标验收成功。
@@ -64,7 +64,7 @@ gh workflow run publish-content.yml -R StefanZhang/blog-publisher --ref main -f 
 
 ### GitHub 定时触发的边界
 
-定时任务可能延迟；[GitHub 官方规则](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)还规定，公开仓库60天没有活动时会停用 scheduled workflows。不能把私库文章更新视为公开 publisher 的可靠保活证据，也不能承诺定时器永久运行。维护者需关注 GitHub 的停用通知；若被停用，检查原因后 `gh workflow enable publish-content.yml -R StefanZhang/blog-publisher`，再手动触发同一受门禁保护的入口。此版本不为保活额外授予源码 CI 跨库写权限、不制造空提交；若后续要求消除这个运营依赖，应单独审阅事件驱动触发权限与凭据，而非暗中扩大文章 agent 权限。
+定时任务可能延迟；[GitHub 官方规则](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)还规定，公开仓库60天没有活动时会停用 scheduled workflows。不能把私库文章更新视为公开 publisher 的可靠保活证据，也不能承诺定时器永久运行。维护者需关注 GitHub 的停用通知；若被停用，检查原因后 `gh workflow enable publish-content.yml -R StefanZhang/blog-publisher`，再手动触发同一受门禁保护的入口。通知由本机已登录的受信身份发送，不给源码 CI 增加跨库写权限；GitHub 接受事件后即可关闭本机。若合并后网络中断，按相同 PR 与 head 重跑本机命令，不能用 retry=true 代替漏发恢复。过期事件、维护基线、已有发布记录均不会新建发布。
 
 
 ## 启用验收（2026-11-02）
