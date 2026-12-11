@@ -76,6 +76,10 @@ sudo -n /usr/bin/systemctl reload nginx.service
 
 ## 原子激活与恢复
 
+接收器限制清单内资源合计 768 MiB，单文件 25 MiB，清单自身 8 MiB。已有节点只有按 [控制程序升级流程](../../docs/CONTENT-PUBLICATION.md) 安装通过 main CI 的固定版本后，新预算才生效；旧节点仍会拒收超过 450 MiB 的清单。不要通过修改节点文件放宽限制。
+
+下载前按接收器账号能用的磁盘块和 inode 估算完整新版本，含本地复制的旧文件、目录、清单、Nginx 配置和回执。按健康检查的 `df -P` 口径，使用率向上取整达到 85% 会影响 `/healthz`；在发布目录文件系统 84% 上限之下另留 128 MiB 和 128 个 inode。预计达到 80% 或放不下下一份等量版本时向 journal 预警。写入同步后、激活前复查；超限不切站，不自动清理历史。维护时用 `df -P / /var/www/stefanzhang.cn/releases` 和 `df -Pi /var/www/stefanzhang.cn/releases` 核对余量。
+
 下载写 `releases/.building-*`；校验全部成功后改名 `releases/cn-<artifactHash>`。旧文件只有重新验 SHA 才复制复用，禁止符号链接复用。已有同版本目录必须全部字节和配置相同，否则拒绝覆盖。
 
 完整 stage 与父目录先 fsync；切换前写 `.activation.json`，进程中断后的下一轮持锁优先恢复先前版本，成功或完成回滚才删除恢复日志。若维护者已把 active 改成第三个版本，停止并要求检查，绝不覆盖。更新 active 的原子 symlink → nginx -t → reload → 本机 HTTPS 读取真实 manifest、首页、RSS、搜索页、一个优化图、healthz。校验失败会把 active 恢复到先前 wrapper/版本并 test/reload。恢复 reload 失败会明确报错，不宣称恢复已经完成。无法获得可靠远端控制台时，应由现有监控检测实际可用性。

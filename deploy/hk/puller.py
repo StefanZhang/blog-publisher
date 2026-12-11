@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import json
 import os
+from os import statvfs
 from pathlib import Path
 import re
 import shutil
@@ -241,6 +242,39 @@ def discard_current_stage(stage,releases):
     if stage.parent!=releases or not stage.name.startswith('.building-') or stage.is_symlink():raise ValueError('Refuse unsafe failed-stage cleanup')
     shutil.rmtree(stage);sync_directory(releases)
 
+def stage_usage(files,manifest_bytes,conf,receipt,block):
+    # Cached assets are copied, not linked. Budget their full allocation too.
+    directories={'.','site','site/_delivery','nginx'}
+    sizes=[manifest_bytes,*(len(s.encode('utf8')) for s in conf),
+           len(json.dumps(receipt,ensure_ascii=False,indent=2).encode('utf8'))+1]
+    for name,meta in files.items():
+        sizes.append(meta['bytes'])
+        parent=('site/'+name).rpartition('/')[0]
+        while parent not in directories:
+            directories.add(parent)
+            parent=parent.rpartition('/')[0]
+    blocks=len(directories)+sum((size+block-1)//block for size in sizes)
+    return blocks*block,len(directories)+len(sizes)
+
+def check_disk_budget(releases,stage=None):
+    fs=statvfs(releases)
+    block=fs.f_frsize or fs.f_bsize
+    # df -P rounds used/(used+available) up; static-node-health fails at 85%.
+    used=fs.f_blocks-fs.f_bfree
+    usable=used+fs.f_bavail
+    if block<=0 or usable<=0 or used<0 or fs.f_bavail<0:
+        raise ValueError('Invalid receiver filesystem capacity')
+    needed,inodes=stage_usage(*stage,block) if stage else (0,0)
+    # Keep room for directory growth, journal, activation and rollback.
+    headroom=(usable*84//100-used)*block-128*1024*1024
+    if needed>headroom:
+        raise ValueError(f'Disk budget exceeded: need {needed} bytes, budget {headroom} bytes (84% ceiling, 128 MiB reserve); no automatic pruning')
+    if fs.f_files and fs.f_favail<inodes+128:
+        raise ValueError(f'Inode budget exceeded: need {inodes}+128, available {fs.f_favail}; no automatic pruning')
+    projected=((used+needed//block)*100+usable-1)//usable
+    if stage and (projected>=80 or 2*needed>headroom or (fs.f_files and 2*inodes+128>fs.f_favail)):
+        print(f'WARNING: HK release storage low: projected {projected}%, remaining budget {headroom-needed} bytes, available inodes {fs.f_favail-inodes}; review retained versions',file=sys.stderr)
+
 
 def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck):
     fetcher=fetcher or Fetcher();base=Path(base)
@@ -275,7 +309,7 @@ def install_receipt(base,fetcher,receipt,command,verify):
         return {'status':'unchanged','artifactHash':p['artifactHash']}
     manifest_data=fetcher.get(p['deploymentURL'].rstrip('/')+'/'+MANIFEST_PATH,p['manifest']['bytes'])
     if len(manifest_data)!=p['manifest']['bytes'] or sha(manifest_data)!=p['manifest']['sha256']:raise ValueError('Manifest receipt SHA/bytes mismatch')
-    manifest=json_data(manifest_data);total=validate_manifest(manifest)
+    manifest=json_data(manifest_data);validate_manifest(manifest)
     releases=base/'releases'
     if releases.is_symlink():raise ValueError('Symlink releases directory')
     final=releases/('cn-'+p['artifactHash'])
@@ -286,10 +320,10 @@ def install_receipt(base,fetcher,receipt,command,verify):
         for name,meta in manifest['files'].items():
             if not matches(final/'site',name,meta):raise ValueError('Existing version differs; refuse overwrite')
         if regular_file(final/'site',MANIFEST_PATH).read_bytes()!=manifest_data or regular_file(final,'nginx/http.conf').read_text()!=conf[0] or regular_file(final,'nginx/server.conf').read_text()!=conf[1]:raise ValueError('Existing version metadata/config differs')
+        check_disk_budget(releases)
     else:
-        if shutil.disk_usage(releases).free<total+128*1024*1024:raise ValueError('Insufficient disk space; no pruning is automatic')
+        check_disk_budget(releases,(manifest['files'],len(manifest_data),conf,receipt))
         stage=Path(tempfile.mkdtemp(prefix='.building-',dir=releases))
-        os.chmod(stage,0o755);(stage/'site').mkdir(mode=0o755)
         def obtain(item):
             name,meta=item;dest=stage/'site'/name;dest.parent.mkdir(parents=True,exist_ok=True)
             if matches(old/'site',name,meta):
@@ -298,6 +332,7 @@ def install_receipt(base,fetcher,receipt,command,verify):
                 os.chmod(dest,0o644)
             else:fetcher.download(p['deploymentURL'].rstrip('/')+file_route(name),dest,meta)
         try:
+            os.chmod(stage,0o755);(stage/'site').mkdir(mode=0o755)
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(obtain,manifest['files'].items()))
             target=stage/'site'/MANIFEST_PATH;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(manifest_data);os.chmod(target,0o644)
             (stage/'nginx').mkdir();(stage/'nginx/http.conf').write_text(conf[0]);(stage/'nginx/server.conf').write_text(conf[1])
@@ -305,7 +340,9 @@ def install_receipt(base,fetcher,receipt,command,verify):
             for directory,dirs,files in os.walk(stage):
                 os.chmod(directory,0o755)
                 for file in files:os.chmod(Path(directory)/file,0o644)
-            sync_tree(stage);os.rename(stage,final);sync_directory(releases)
+            sync_tree(stage)
+            check_disk_budget(releases)  # Recheck after allocation, before rename/activation.
+            os.rename(stage,final);sync_directory(releases)
         except Exception:
             # Remove only this invocation's incomplete stage, never releases.
             if stage.exists():discard_current_stage(stage,releases)

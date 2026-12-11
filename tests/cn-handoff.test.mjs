@@ -9,6 +9,18 @@ import {publicReceipt} from '../scripts/receipt.mjs';
 import {handoffPayload, loadHandoff, publishHandoff, validateHandoff} from '../scripts/cn-handoff.mjs';
 import {MANIFEST_PATH, LIMITS, validateManifest} from '../scripts/lib/delivery-manifest.mjs';
 
+import {validateDeliveryInventory} from '../scripts/cn-inventory.mjs';
+
+test('CN preflight checks the installed receiver budget before production',()=>{
+  const f=fixture();
+  for(let i=0;i<18;i++) f.record.files['asset'+i]=f.manifest.files['asset'+i]={bytes:25*1024*1024,sha256:'b'.repeat(64)};
+  f.seal();
+  assert.throws(()=>validateDeliveryInventory(f.record,f.manifestBytes),/installed HK receiver/);
+  delete f.manifest.files.asset0;
+  f.seal();
+  assert.throws(()=>validateDeliveryInventory(f.record,f.manifestBytes),/sealed file inventory/);
+});
+
 function fixture() {
   const content=Buffer.from('private site fixture <section data-comments data-page-key="/105/"></section>');
   const controls=Object.fromEntries(['_headers','_redirects','_worker.js','_routes.json'].map(name=>[name,Buffer.from('approved '+name)]));

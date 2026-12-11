@@ -2,7 +2,7 @@
 // Never import or execute helpers from a downloaded site package.
 export const MANIFEST_PATH = '/_delivery/manifest.json';
 export const CONTROL_FILES = ['_headers','_redirects','_worker.js','_routes.json'];
-export const LIMITS = {manifestBytes:8*1024*1024,files:19995,fileBytes:25*1024*1024,totalBytes:450*1024*1024};
+export const LIMITS = {manifestBytes:8*1024*1024,files:19995,fileBytes:25*1024*1024,totalBytes:768*1024*1024};
 const ORIGIN='https://stefanzhang.com';
 const exactKeys=(value,keys)=>value && typeof value==='object' && !Array.isArray(value) && Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 

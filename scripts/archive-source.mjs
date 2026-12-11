@@ -22,7 +22,7 @@ export async function downloadArchive(run,api,token,root,request=fetch){
   if(response.status===302){
    const url=new URL(response.headers.get('location'));
    if(url.protocol!=='https:'||url.username||url.password||url.port||!(url.hostname==='release-assets.githubusercontent.com'||url.hostname.endsWith('.blob.core.windows.net')))throw Error('Unexpected archive download host');
-   response=await request(url.href,{redirect:'error',signal:AbortSignal.timeout(180000)});
+   response=await request(url.href,{redirect:'error',signal:AbortSignal.timeout(360000)});
   }
   if(response.status!==200||!response.body)throw Error('Archive download HTTP '+response.status);
   const hash=createHash('sha256');let size=0;const chunks=[];const out=file?await fs.open(file,'wx',0o600):null;

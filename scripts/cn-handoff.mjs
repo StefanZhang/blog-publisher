@@ -1,12 +1,13 @@
+import {validateDeliveryInventory} from './cn-inventory.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {checkSeal, digest} from './release/files.mjs';
+import {checkSeal} from './release/files.mjs';
 import {assertRecord, assertProtection} from './policy.mjs';
 import {readProtection, verifyControllerChecks} from './protection.mjs';
 import {publicReceipt, deploymentOrigin} from './receipt.mjs';
-import {validateManifest, MANIFEST_PATH, CONTROL_FILES, LIMITS} from './lib/delivery-manifest.mjs';
+import {MANIFEST_PATH, CONTROL_FILES, LIMITS} from './lib/delivery-manifest.mjs';
 import {assertServicesReceipt, readCommentPageKeys} from './services.mjs';
 
 const SHA = /^[a-f0-9]{40}$/;
@@ -59,12 +60,7 @@ export function handoffPayload({record, alias, fixed, receipt, servicesReceipt, 
   if (!Number.isSafeInteger(legacyCount) || legacyCount < 1 ||
       alias.filesChecked !== downloadable.length || fixed.filesChecked !== downloadable.length ||
       alias.legacyUrlsChecked !== legacyCount || fixed.legacyUrlsChecked !== legacyCount) throw Error('Incomplete CN handoff verification coverage');
-  const identity = record.files[MANIFEST_PATH.slice(1)];
-  if (!identity || !Buffer.isBuffer(manifestBytes) || manifestBytes.length < 1 || manifestBytes.length > LIMITS.manifestBytes ||
-      manifestBytes.length !== identity.bytes || digest(manifestBytes) !== identity.sha256) throw Error('Delivery manifest does not match the sealed bytes');
-  const manifest = validateManifest(JSON.parse(manifestBytes.toString('utf8')));
-  const expectedFiles = Object.fromEntries(downloadable.filter(([name]) => name !== MANIFEST_PATH.slice(1)));
-  if (!isDeepStrictEqual(manifest.files, expectedFiles) || manifest.headersSHA256 !== record.files._headers?.sha256) throw Error('Delivery manifest differs from the sealed file inventory or headers');
+  const identity = validateDeliveryInventory(record, manifestBytes);
   return validateHandoff({schema:1, artifactHash:record.artifactHash, sourceCommit:record.sourceCommit,
     sourceRun:env.SOURCE_RUN, controllerRun:env.GITHUB_RUN_ID, controllerAttempt:Number(env.GITHUB_RUN_ATTEMPT),
     controllerCommit:env.GITHUB_SHA, deploymentURL:deploymentOrigin(env.DEPLOYMENT_URL),

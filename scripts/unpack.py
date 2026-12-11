@@ -1,5 +1,7 @@
 """Extract data only; never trust artifact paths, permissions or reported sizes."""
-import pathlib,stat,zipfile,sys
+import pathlib,shutil,stat,zipfile,sys
+MIB=1024*1024
+MAX_EXPANDED=816*MIB
 ROOTS={'site','reports','release.json','source-files.json','legacy-urls.json','query-urls.json','edge-query-rules.json','verified-local.json'}
 def unpack(archive,directory):
     root=pathlib.Path(directory)
@@ -7,7 +9,7 @@ def unpack(archive,directory):
     seen=set();total=0
     with zipfile.ZipFile(archive) as z:
         items=z.infolist()
-        if len(items)>12000: raise ValueError('Too many ZIP entries')
+        if len(items)>21000: raise ValueError('Too many ZIP entries')
         for item in items:
             p=pathlib.PurePosixPath(item.filename)
             if p.is_absolute() or '..' in p.parts or '\\' in item.filename or not p.parts or p.parts[0] not in ROOTS or str(p) in seen: raise ValueError('Unsafe/duplicate ZIP path')
@@ -15,8 +17,10 @@ def unpack(archive,directory):
             mode=item.external_attr>>16
             if stat.S_ISLNK(mode) or stat.S_IFMT(mode) not in (0,stat.S_IFREG,stat.S_IFDIR): raise ValueError('Nonregular ZIP entry')
             total+=item.file_size
-            if total>450*1024*1024 or item.file_size>30*1024*1024: raise ValueError('Oversized ZIP')
-            target=root.joinpath(*p.parts)
+            if total>MAX_EXPANDED or item.file_size>30*MIB: raise ValueError('Oversized ZIP')
+        if shutil.disk_usage(root).free < total+128*MIB: raise ValueError('Insufficient extraction disk space')
+        for item in items:
+            target=root.joinpath(*pathlib.PurePosixPath(item.filename).parts)
             if item.is_dir(): target.mkdir(parents=True,exist_ok=True);continue
             target.parent.mkdir(parents=True,exist_ok=True)
             received=0
