@@ -1,9 +1,8 @@
 {
   "schema": 1,
   "enabled": true,
-  "baselineCommit": "717f08ae282066905ec7c3fb3115b9c00b41dbbf",
-  "chapterMigrationCommit": "717f08ae282066905ec7c3fb3115b9c00b41dbbf",
-  "codeTreeSHA256": "95fb02bf91cbf66a5a30da771eb021e2a89d1ea4679976b8fb704867128305b2",
+  "baselineCommit": "1b6bdda36ab2d20a0ce490c560744206f6c464ea",
+  "codeTreeSHA256": "1f4ac3b9df606996e506e4204b68e9d365409a7995039e229a735278f5b4c1b2",
   "merger": "StefanZhang",
   "mergerId": 10293941,
   "comVerificationBase": "https://stefanzhang.com"

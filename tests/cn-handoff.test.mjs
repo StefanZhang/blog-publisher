@@ -13,9 +13,14 @@ import {validateDeliveryInventory} from '../scripts/cn-inventory.mjs';
 
 test('CN preflight checks the installed receiver budget before production',()=>{
   const f=fixture();
-  for(let i=0;i<18;i++) f.record.files['asset'+i]=f.manifest.files['asset'+i]={bytes:25*1024*1024,sha256:'b'.repeat(64)};
+  for(let i=0;i<30;i++) f.record.files['asset'+i]=f.manifest.files['asset'+i]={bytes:25*1024*1024,sha256:'b'.repeat(64)};
   f.seal();
-  assert.throws(()=>validateDeliveryInventory(f.record,f.manifestBytes),/installed HK receiver/);
+  assert.doesNotThrow(()=>validateDeliveryInventory(f.record,f.manifestBytes));
+  f.record.files.asset30=f.manifest.files.asset30={bytes:25*1024*1024,sha256:'b'.repeat(64)};
+  f.seal();
+  assert.throws(()=>validateDeliveryInventory(f.record,f.manifestBytes),/total byte limit/);
+  delete f.manifest.files.asset30;
+  delete f.record.files.asset30;
   delete f.manifest.files.asset0;
   f.seal();
   assert.throws(()=>validateDeliveryInventory(f.record,f.manifestBytes),/sealed file inventory/);
