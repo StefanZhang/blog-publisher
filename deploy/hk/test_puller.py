@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -36,8 +37,15 @@ class MemoryFetcher:
         dest.write_bytes(data)
         if len(data)!=meta['bytes'] or puller.sha(data)!=meta['sha256']:raise ValueError('Asset byte identity mismatch')
 
+def volume(used=500000,usable=1000000,inodes=500000):
+    # Simulate a filesystem with reserved blocks unavailable to the service account.
+    return SimpleNamespace(f_frsize=4096,f_blocks=usable+50000,f_bfree=usable+50000-used,
+                           f_bavail=usable-used,f_files=1000000,f_favail=inodes)
+
 class PullerTests(unittest.TestCase):
     def setUp(self):
+        disk=patch('puller.statvfs',return_value=volume())
+        self.disk=disk.start();self.addCleanup(disk.stop)
         self.tmp=tempfile.TemporaryDirectory(prefix='cn-puller-');self.root=Path(self.tmp.name).resolve();(self.root/'releases').mkdir();self.old=self.root/'releases'/'legacy-wrapper';self.old.mkdir();(self.old/'site').mkdir();os.symlink(self.old,self.root/'active');self.f=MemoryFetcher();self.commands=[];self.verified=[]
     def tearDown(self):self.tmp.cleanup()
     def run_pull(self,command=None,verify=None):
@@ -47,6 +55,33 @@ class PullerTests(unittest.TestCase):
         active=(self.root/'active').resolve();self.assertEqual((active/'site/index.html').read_bytes(),self.f.bytes['index.html']);self.assertEqual((active/'site/_delivery/manifest.json').read_bytes(),self.f.data)
         config=(active/'nginx/server.conf').read_text();self.assertIn(str(active/'site'),config);self.assertNotIn('root '+str(self.root/'active'),config);self.assertIn('/var/lib/static-node-monitor/ok',config);self.assertNotIn('add_header X-Robots-Tag',config)
         self.assertEqual(self.run_pull()['status'],'unchanged');self.assertEqual(len(self.f.downloads),3);self.assertTrue(self.old.exists())
+    def test_estimates_allocated_blocks_directories_manifest_configs_and_receipt(self):
+        files={'img/a.jpg':{'bytes':4097},'img/b.jpg':{'bytes':1}}
+        # Five directories, two assets, manifest, two configs and receipt.
+        size,inodes=puller.stage_usage(files,4097,('a','中'*2048),{},4096)
+        self.assertEqual((size,inodes),(14*4096,11))
+    def test_budget_refusal_before_download_preserves_old_site(self):
+        for disk,reason in [(volume(807222),'84%'),(volume(50000,64000),'128 MiB'),
+                            (volume(inodes=135),'Inode budget')]:
+            with self.subTest(reason=reason):
+                self.disk.return_value=disk
+                self.f.deployment['id']+=1
+                with self.assertRaisesRegex(ValueError,reason):self.run_pull()
+                self.assertEqual((self.root/'active').resolve(),self.old)
+                self.assertEqual(list((self.root/'releases').iterdir()),[self.old])
+                self.assertFalse(self.f.downloads or self.commands)
+    def test_concurrent_disk_growth_discards_only_own_stage(self):
+        self.disk.side_effect=[volume(),volume(840001)]
+        with self.assertRaisesRegex(ValueError,'84%'):self.run_pull()
+        self.assertEqual(len(self.f.downloads),3)
+        self.assertEqual(list((self.root/'releases').iterdir()),[self.old])
+        self.assertEqual((self.root/'active').resolve(),self.old)
+        self.assertFalse(self.commands)
+    def test_low_disk_warns_at_budget_boundary_including_reserve(self):
+        self.disk.side_effect=[volume(800000),volume(840000-32768)] # Leave 128 MiB before 84%.
+        with patch('sys.stderr.write') as log:
+            self.assertEqual(self.run_pull()['status'],'deployed')
+        self.assertTrue(any('WARNING: HK release storage' in call.args[0] for call in log.call_args_list))
     def test_content_workflow_is_explicitly_allowed_but_arbitrary_workflow_is_not(self):
         self.f.run['path']='.github/workflows/publish-content.yml'
         self.assertEqual(self.run_pull()['status'],'deployed')
@@ -240,5 +275,11 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):routing.safe_file(p)
         f.manifest['files']['index.html']['bytes']=routing.MAX_FILE+1
         with self.assertRaises(ValueError):routing.validate_manifest(f.manifest)
+    def test_delivery_total_byte_limit(self):
+        m=MemoryFetcher().manifest
+        m['files']={f'image{i}.webp':{'bytes':24*1024*1024,'sha256':'b'*64} for i in range(32)}
+        self.assertEqual(routing.validate_manifest(m),768*1024*1024)
+        m['files']['image0.webp']['bytes']+=1
+        with self.assertRaisesRegex(ValueError,'Total byte limit'):routing.validate_manifest(m)
 
 if __name__=='__main__':unittest.main()

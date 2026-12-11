@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import {validateDeliveryInventory} from './cn-inventory.mjs';
 import {downloadArchive} from './archive-source.mjs';
 import {latestArchivedRun} from './candidate-run.mjs';
 import {assertRun,assertRecord,assertSourceFile} from './policy.mjs';import {checkSeal} from './release/files.mjs';
@@ -24,6 +25,10 @@ async function download(run){
  const record=await checkSeal(release);const expected=process.env.EXPECTED_HASH||archived.artifactHash;
  if(record.artifactHash!==archived.artifactHash)throw Error('Archived artifact seal mismatch');
  if(!/^[a-f0-9]{64}$/.test(expected))throw Error('Invalid artifact hash');assertRecord(record,policy,run.head_sha,expected);
+ // Check the receiving side before either site is promoted, not only at CN handoff.
+ if(policy.config.publicationOrigin==='https://stefanzhang.cn'){
+  validateDeliveryInventory(record,await fs.readFile(path.join(release,'site','_delivery/manifest.json')));
+ }
  const local=JSON.parse(await fs.readFile(path.join(release,'verified-local.json'),'utf8'));
  if(!local.passed||local.kind!=='local'||local.scope!=='static'||local.releaseHash!==record.artifactHash||local.failures?.length!==0)throw Error('Missing successful CI loopback acceptance');
  for(const name of ['legacy-urls.json','query-urls.json'])for(const item of JSON.parse(await fs.readFile(path.join(release,name),'utf8'))){
