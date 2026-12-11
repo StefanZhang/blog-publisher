@@ -2,6 +2,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {mergedRun} from './candidate-run.mjs';
 import {sourceStage} from './source-stage.mjs';
 import {readProtection,verifyControllerChecks} from './protection.mjs';
 import {assertAutoContext,assertAutoEnvironment,assertContentTree,assertMergeApproval,assertPair,assertRemoteCoverage} from './content-policy.mjs';
@@ -24,6 +26,27 @@ export async function publicationSequence(steps,onPhase=()=>{}) {
     onPhase(name);await steps[name]();
   }
 }
+export function eventMatches(env, sourceCommit) {
+  if (!env.SOURCE_EVENT) return true;
+  if (env.GITHUB_EVENT_NAME!=='workflow_dispatch' || env.RETRY==='true' ||
+      !/^[a-f0-9]{40}$/.test(env.SOURCE_EVENT)) throw Error('Invalid content merge event');
+  return env.SOURCE_EVENT===sourceCommit;
+}
+
+// A queued event may be replaced by a schedule tick. Both wait for a new,
+// policy-eligible pair; duplicate and baseline checks above the call never wait.
+export async function pushPair(api, policies, sha, waitForBuilds, {sleep=delay,now=Date.now}={}) {
+  const deadline=now()+50*60_000;
+  for (;;) {
+    const [cn,com]=await Promise.all(['cn','com'].map(target=>mergedRun(api,policies[target],sha)));
+    if ((await api('branches/main')).commit.sha!==sha) return null;
+    if (cn && com) return {cn,com};
+    if (!waitForBuilds) return null;
+    if (now()>=deadline) throw Error('Timed out waiting for both push archives; inspect source CI');
+    await sleep(30_000);
+  }
+}
+
 export async function main(env=process.env) {
   assertAutoContext(env);
   const mode=process.argv[2];if(!['inspect','publish'].includes(mode)||env.GITHUB_JOB!==mode)throw Error('Invalid auto publication mode');
@@ -36,6 +59,10 @@ export async function main(env=process.env) {
   async function protect(){assertAutoEnvironment(await readProtection(env.GH_TOKEN,REPO),await api('environments/content-auto',true),env.GITHUB_SHA);await verifyControllerChecks(env.GH_TOKEN,REPO,env.GITHUB_SHA);}
   await protect();
   const sourceCommit=(await api('branches/main')).commit.sha;
+  if(!eventMatches(env,sourceCommit)){
+    if(mode==='publish')throw Error('Stale publish event');
+    await summary(env,'Superseded source event. Nothing deployed.');await output(env,{eligible:false});return;
+  }
   const chapterMigration=isChapterMigration(config,sourceCommit);
   if(sourceCommit===config.baselineCommit&&!chapterMigration){await summary(env,'Reviewed baseline itself is not a new content PR. Nothing deployed.');await output(env,{eligible:false});return;}
   if(mode==='publish'&&sourceCommit!==env.EXPECTED_SOURCE)throw Error('Source changed since inspection');
@@ -43,9 +70,6 @@ export async function main(env=process.env) {
   const baselineTree=tree(config.baselineCommit);
   const [baseline,current]=await Promise.all([baselineTree,chapterMigration?baselineTree:tree(sourceCommit)]);
   try{assertContentTree(baseline,current,config);}catch(error){if(mode==='publish')throw error;await summary(env,'Automatic publication blocked: '+error.message);await output(env,{eligible:false});return;}
-  const runs={cn:await stages.cn.currentRun(),com:await stages.com.currentRun()};
-  if(!runs.cn||!runs.com){if(mode==='publish')throw Error('Both target builds must remain successful');await summary(env,'Waiting for both current-main CI builds and private archives.');await output(env,{eligible:false});return;}
-  if(runs.cn.head_sha!==sourceCommit||runs.com.head_sha!==sourceCommit)throw Error('Build targets do not match the same main');
   const prior=await api('deployments?environment=dual-request&per_page=100',true);
   const duplicate=prior.find(d=>{const p=typeof d.payload==='string'?JSON.parse(d.payload):d.payload;return p?.sourceCommit===sourceCommit;});
   if(mode==='inspect'&&duplicate&&env.RETRY!=='true'){await summary(env,'This source commit already has a publication attempt. Check its final online result; explicit retry required after failure.');await output(env,{eligible:false});return;}
@@ -53,6 +77,15 @@ export async function main(env=process.env) {
     const statuses=await api('deployments/'+duplicate.id+'/statuses?per_page=1',true);
     if(!['failure','error'].includes(statuses[0]?.state)){await summary(env,'Original chapter migration already requested. Retry requires a failed publication.');await output(env,{eligible:false});return;}
   }
+  const runs=chapterMigration || env.RETRY==='true'
+    ? {cn:await stages.cn.currentRun(),com:await stages.com.currentRun()}
+    : await pushPair(api,policies,sourceCommit,mode==='inspect');
+  if(!runs?.cn||!runs?.com){
+    if(mode==='publish')throw Error('Both target builds must remain successful');
+    await summary(env,'Builds pending or main advanced. Nothing deployed.');await output(env,{eligible:false});return;
+  }
+  if(runs.cn.head_sha!==sourceCommit||runs.com.head_sha!==sourceCommit)throw Error('Build targets do not match the same main');
+  if(mode==='inspect')await protect();
   const originalFiles=chapterMigration?await originalChapterChanges({api,readTree:tree,currentTree:current,config,commit:sourceCommit}):null;
   const packages={};
   for(const target of ['cn','com']) {
@@ -65,14 +98,15 @@ export async function main(env=process.env) {
     } else assertMergeApproval(proof,runs[target],config);
   }
   assertPair(packages.cn.record,packages.com.record);
-  const identity={sourceCommit,cnRun:String(runs.cn.id),comRun:String(runs.com.id),cnHash:packages.cn.record.artifactHash,comHash:packages.com.record.artifactHash};
+  const identity={sourceCommit,cnAttempt:String(runs.cn.run_attempt),comAttempt:String(runs.com.run_attempt),cnRun:String(runs.cn.id),comRun:String(runs.com.id),cnHash:packages.cn.record.artifactHash,comHash:packages.com.record.artifactHash};
   if(mode==='inspect') {
+    if((await api('branches/main')).commit.sha!==sourceCommit)throw Error('Source changed before recording a publication request');
     const ledger=await api('deployments',true,{ref:env.GITHUB_SHA,environment:'dual-request',auto_merge:false,required_contexts:[],transient_environment:true,payload:identity,description:'Owner-authorized content: paired builds awaiting automated acceptance'});
     await api('deployments/'+ledger.id+'/statuses',true,{state:'queued',log_url:'https://github.com/'+REPO+'/actions/runs/'+env.GITHUB_RUN_ID,description:'Content/tree/merge provenance checked; publication pending'});
     await output(env,{eligible:true,...identity,ledgerId:ledger.id});
     await summary(env,'Owner-authorized content accepted. Source '+sourceCommit+'. Two sealed target packages; no rebuild.');return;
   }
-  if(env.CN_HASH!==identity.cnHash||env.COM_HASH!==identity.comHash||env.CN_RUN!==identity.cnRun||env.COM_RUN!==identity.comRun)throw Error('Inspected paired package identity changed');
+  if(env.CN_ATTEMPT!==identity.cnAttempt||env.COM_ATTEMPT!==identity.comAttempt||env.CN_HASH!==identity.cnHash||env.COM_HASH!==identity.comHash||env.CN_RUN!==identity.cnRun||env.COM_RUN!==identity.comRun)throw Error('Inspected paired package identity changed');
   if(!/^[a-f0-9]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'')||!env.CLOUDFLARE_API_TOKEN||!env.CLOUDFLARE_LIKES_API_TOKEN)throw Error('Missing content-auto environment credentials');
   const receipt={schema:1,controllerRun:env.GITHUB_RUN_ID,controllerAttempt:Number(env.GITHUB_RUN_ATTEMPT),controllerCommit:env.GITHUB_SHA,...identity,comBase:config.comVerificationBase,status:'started',passed:false,targets:{},failures:[]};
   await fs.mkdir('.work',{recursive:true});

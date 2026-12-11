@@ -17,5 +17,12 @@ export function onlineEvidence(run,trusted,paired){
  }
  const e=paired;
  if(e?.schema!==1||!e.passed||e.status!=='pages-verified-cn-handoff-ready'||e.controllerRun!==id||e.controllerCommit!==run.head_sha||e.controllerAttempt!==run.run_attempt||e.sourceCommit!==p.sourceCommit||e.cnRun!==p.sourceRun||e.cnHash!==p.artifactHash||!/^[1-9]\d*$/.test(e.comRun||'')||!/^[a-f0-9]{64}$/.test(e.comHash||'')||!['https://stefanzhang.com','https://stefanzhang-com.pages.dev'].includes(e.comBase))throw Error('Paired publication proof mismatch');
+ // Legacy receipts have no source attempts. New ones must bind both.
+ if ('cnAttempt' in e || 'comAttempt' in e) {
+  for(const key of ['cnAttempt','comAttempt']) {
+   if(typeof e[key]!=='string'||!/^[1-9]\d*$/.test(e[key]))throw Error('Invalid paired source attempt');
+   plan[key]=e[key];
+  }
+ }
  return {...plan,scope:'dual-online',comRun:e.comRun,comHash:e.comHash,comBase:e.comBase};
 }

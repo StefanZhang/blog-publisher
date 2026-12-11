@@ -23,6 +23,10 @@ test('paired plan retains matching COM/CN identity and rejects forged coverage c
  assert.equal(p.scope,'dual-online');assert.equal(p.comRun,'124');assert.equal(p.comBase,'https://stefanzhang.com');
  for(const patch of [{passed:false},{controllerAttempt:1},{sourceCommit:'f'.repeat(40)},{cnRun:'125'},{cnHash:'f'.repeat(64)},{comRun:'latest'},{comHash:'bad'},{comBase:'https://evil.invalid'}])assert.throws(()=>onlineEvidence(f.run,f.trusted,{...f.proof,...patch}));
  assert.throws(()=>onlineEvidence(f.run,f.trusted));
+ const current={...f.proof,cnAttempt:'1',comAttempt:'2'};
+ assert.equal(onlineEvidence(f.run,f.trusted,current).comAttempt,'2');
+ for (const patch of [{cnAttempt:undefined},{comAttempt:0},{cnAttempt:'latest'}])
+   assert.throws(()=>onlineEvidence(f.run,f.trusted,{...current,...patch}),/source attempt/);
 });
 test('formal COM recheck remains unattended read-only with metadata diagnostics',async()=>{
  const workflow=await fs.readFile(new URL('../.github/workflows/publish-production.yml',import.meta.url),'utf8');
