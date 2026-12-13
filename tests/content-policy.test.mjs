@@ -8,6 +8,15 @@ const base=tree([file('package.json'),file('src/content/posts/701.md'),file('ass
 const policy={baselineCommit:sha('b'),codeTreeSHA256:codeIdentity(base),merger:'StefanZhang',mergerId:10293941};
 const run={id:1,run_attempt:1,head_sha:sha('c')};
 const proof=()=>({schema:1,sourceRepo:'StefanZhang/stefans_blog',sourceCommit:run.head_sha,sourceRun:'1',sourceAttempt:1,boundaryCommit:policy.baselineCommit,chain:[{commit:sha('c'),parent:sha('b'),pr:20,mergedAt:'2026-11-02T00:00:00Z',merger:{login:'StefanZhang',id:10293941,type:'User'},files:[{filename:'src/content/posts/701.md',status:'modified'}]}]});
+test('new source names must also fit the worker IDs and source image pipeline',()=>{
+ const add=filename=>contentChange({filename,status:'added'});
+ for(const name of ['src/content/posts/1.md','src/content/posts/12345678901234567890.md',
+    'src/content/notes/note-01.md','src/content/notes/note-1234567890.md',
+    'assets/uploads/2026/new.PNG','assets/uploads/cover.webp','assets/uploads/cover.gif'])assert.equal(add(name),true,name);
+ for(const name of ['src/content/posts/0.md','src/content/posts/123456789012345678901.md',
+    'src/content/notes/note-1.md','src/content/notes/note-12345678901.md','assets/uploads/new.avif',
+    'assets/uploads/diagram.svg','scripts/check-authoring.mjs','src/lib/search.ts'])assert.equal(add(name),false,name);
+});
 test('content tree permits edited text and new raster sources, never a new route or workflow',()=>{
  const next=tree([file('package.json'),file('src/content/posts/701.md','d'),file('assets/uploads/2025/01/a.jpg'),file('assets/uploads/2026/11/new.webp')]);
  assert.doesNotThrow(()=>assertContentTree(base,next,policy));

@@ -24,7 +24,7 @@
 
 `content-policy.json.enabled` 是唯一启用开关；为 false 时不发布。首次启用前须完成下述接入验收。`.com` 正式 DNS 尚未切换时，`comVerificationBase` 必须是 `https://stefanzhang-com.pages.dev`，回执 `formalCOMVerified=false`；不能称正式 `.com` 已更新。正式切域需独立备份/回退/验收，随后经 PR 把该字段改为正式域。`.cn` 使用现有香港入口，不改 DNS。
 
-纯内容允许修改 `src/content/posts/<数字ID>.md`、`src/content/notes/note-<数字>.md`，新增 `assets/uploads/` 内光栅图片。禁止删除/改名历史文章、覆盖已有源图、SVG、可执行内容文件、symlink。换图使用新文件名。新增分类/标签、服务、依赖、构建程序及配置仍走维护 PR。图片和 HTML 仍必须通过现有解码、净化、迁移/资源/语义检查；文件路径白名单不是恶意 agent 沙箱。
+纯内容允许修改 `src/content/posts/<数字ID>.md`（1–20 位，首位非零）、`src/content/notes/note-<数字>.md`（2–10 位），新增 `assets/uploads/` 内的 PNG、JPEG、WebP 或单帧 GIF。先在私库运行 `npm run author:check`，确认已有引用、内容日期、系列与锚点。原图会公开，不提交不需要的元数据和工作稿。禁止删除/改名历史文章、覆盖已有源图、SVG、可执行内容文件、symlink。换图使用新文件名。新增分类/标签、服务、依赖、构建程序及配置仍走维护 PR。图片和 HTML 仍必须通过现有解码、净化、迁移/资源/语义检查；文件路径白名单不是恶意 agent 沙箱。
 
 ### 样式和前端交互
 
