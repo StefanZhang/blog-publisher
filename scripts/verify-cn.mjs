@@ -29,6 +29,33 @@ async function bounded(response,limit){
     if(size>limit){await reader.cancel();throw Error('Response exceeds expected size');}chunks.push(Buffer.from(value));}
   return Buffer.concat(chunks);
 }
+// Same fixed GitHub origin for discovery and the recheck. Do not expose
+// server text, private response bodies, arbitrary headers or credentials.
+export function handoffReader(token,request=fetch,pause=delay){
+  if(!token)throw Error('Missing read-only workflow token');
+  return async endpoint=>{
+    if(!/^(?:actions\/runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*\/jobs\?per_page=100)?|deployments(?:\?environment=cn-pilot&sha=[a-f0-9]{40}&per_page=100&page=[1-3]|\/[1-9]\d*\/statuses\?per_page=1))$/.test(endpoint))throw Error('Unreviewed read-only API endpoint');
+    const group=endpoint.startsWith('actions/')?(endpoint.includes('/jobs?')?'jobs':'run'):
+      endpoint.includes('/statuses?')?'deployment-status':'deployment';
+    const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+token};
+    for(let i=0;i<3;i++){
+      let r;
+      try { r=await request(API+endpoint,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)}); }
+      catch {throw Error('GitHub '+group+' transport error');}
+      if(r.status===200)return json(await bounded(r,2*1024*1024));
+      await r.body?.cancel();
+      const numeric=name=>/^\d{1,10}$/.test(r.headers.get(name)||'')?Number(r.headers.get(name)):null;
+      const requestId=r.headers.get('x-github-request-id');
+      const id=/^[0-9A-F:]{6,64}$/i.test(requestId||'')?requestId:'-';
+      const remaining=numeric('x-ratelimit-remaining'),retry=numeric('retry-after');
+      const reason='GitHub '+group+' HTTP '+r.status+' request='+id+' remaining='+(remaining??'-')+' retryAfter='+(retry??'-');
+      const transient=[429,502,503,504].includes(r.status)||(r.status===403&&retry!==null);
+      if(!transient||i===2||retry>10||(r.headers.has('retry-after')&&retry===null))throw Error(reason);
+      await pause(1000*Math.max(2**i,retry||0));
+    }
+  };
+}
+
 export async function trustedHandoff(api,id){
   if(!ID.test(id))throw Error('A concrete positive controller run ID is required');
   const run=assertControllerRun(await api('actions/runs/'+id),id);
@@ -102,7 +129,11 @@ export async function verifyCN({controllerRun,api,policy,request=fetch,now=Date.
     phase='controller-recheck';const finalRun=assertControllerRun(await api('actions/runs/'+controllerRun),controllerRun);
     if(finalRun.run_attempt!==trusted.run.run_attempt||finalRun.head_sha!==trusted.run.head_sha)throw Error('Controller run changed after installation verification');
     receipt.status='verified';receipt.passed=true;
-  }catch(error){receipt.failures.push({check:phase,error:error.message});}
+  }catch(error){
+    if(phase==='manifest'&&error.message.startsWith('CN installation deadline exceeded:'))
+      receipt.status='timeout-unconfirmed';
+    receipt.failures.push({check:phase,error:error.message});
+  }
   receipt.verifiedAt=new Date(now()).toISOString();return receipt;
 }
 
@@ -112,12 +143,7 @@ async function main(){
     env.GITHUB_WORKFLOW_REF!==REPO+'/.github/workflows/verify-cn.yml@refs/heads/main')throw Error('CN verifier runs only from its trusted main workflow');
   if(!env.GH_TOKEN)throw Error('Missing read-only workflow token');
   const policy=json(await fs.readFile(new URL('../policy.json',import.meta.url)));
-  const api=async endpoint=>{
-    if(!/^(?:actions\/runs\/[1-9]\d*(?:\/attempts\/[1-9]\d*\/jobs\?per_page=100)?|deployments(?:\?environment=cn-pilot&sha=[a-f0-9]{40}&per_page=100&page=[1-3]|\/[1-9]\d*\/statuses\?per_page=1))$/.test(endpoint))throw Error('Unreviewed read-only API endpoint');
-    // Public deployment metadata needs no additional GITHUB_TOKEN permission.
-    const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(endpoint.startsWith('actions/')?{Authorization:'Bearer '+env.GH_TOKEN}:{})};
-    return json(await bounded(await fetch(API+endpoint,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)}),2*1024*1024));
-  };
+  const api=handoffReader(env.GH_TOKEN);
   const receipt=await verifyCN({controllerRun:env.CONTROLLER_RUN||'',api,policy});
   await fs.mkdir('.work',{recursive:true});await fs.writeFile('.work/cn-installation-identity.json',JSON.stringify(receipt,null,2)+'\n');
   console.log(JSON.stringify(receipt));
