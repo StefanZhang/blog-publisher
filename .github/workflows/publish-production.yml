@@ -189,6 +189,7 @@ jobs:
           path: |
             .work/production-domain-receipt.json
             .work/production-project-alias-recheck.json
+            .work/services-receipt.json
           if-no-files-found: error
           retention-days: 90
       - name: Retain metadata-only HTTP diagnostics even when full acceptance fails

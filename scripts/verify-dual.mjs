@@ -7,6 +7,7 @@ import {assertPair,assertRemoteCoverage} from './content-policy.mjs';
 import {execute} from './likes-deploy.mjs';
 import {readCommentPageKeys,verifyServices} from './services.mjs';
 import {atomicJson} from './release/files.mjs';
+import {verifiedDelivery} from './lib/verified-delivery.mjs';
 import {onlineEvidence} from './lib/online-evidence.mjs';
 const env=process.env,repo='StefanZhang/blog-publisher';
 async function main(){
@@ -25,11 +26,12 @@ async function main(){
       paired=JSON.parse(await fs.readFile('.work/dual-proof/dual-publication.json'));
     }
     const evidence=onlineEvidence(run,trusted,paired);
-    const packages={};
+    const packages={},sourceRuns={};
     for(const target of evidence.comRun?['cn','com']:['cn']) {
       if(!/^\d+$/.test(evidence[target+'Run']||'')||!/^[a-f0-9]{64}$/.test(evidence[target+'Hash']||''))throw Error('Invalid paired source identity');
       const sourceRun=await stages[target].api('actions/runs/'+evidence[target+'Run']);
       assertRun(sourceRun,evidence.sourceCommit,policies[target]);
+      sourceRuns[target]=sourceRun;
       if(evidence[target+'Attempt'] && String(sourceRun.run_attempt)!==evidence[target+'Attempt'])throw Error('Source attempt changed since publication');
       packages[target]=await stages[target].download(sourceRun);
       if(packages[target].record.artifactHash!==evidence[target+'Hash'])throw Error('Online package identity changed');
@@ -55,7 +57,10 @@ async function main(){
         catch(error) { if(error.code!=='ENOENT')throw error; }
       }
       const proof=result.targets[target];
-      assertRemoteCoverage(proof,packages[target].record,base,JSON.parse(await fs.readFile(path.join(packages[target].release,'legacy-urls.json'))).length+(base===packages[target].record.config.publicationOrigin?JSON.parse(await fs.readFile(path.join(packages[target].release,'query-urls.json'))).length:0));
+      const count=async name=>JSON.parse(await fs.readFile(path.join(packages[target].release,name),'utf8')).length;
+      const legacy=await count('legacy-urls.json')+(base===packages[target].record.config.publicationOrigin?await count('query-urls.json'):0);
+      if (full) result.targets[target]=verifiedDelivery(proof,packages[target].record,sourceRuns[target],legacy);
+      else assertRemoteCoverage(proof,packages[target].record,base,legacy);
     }
     const record=packages.cn.record;
     const services=await verifyServices({record,policy:policies.cn,env:{...env,SOURCE_RUN:evidence.cnRun},pageKeys:await readCommentPageKeys(packages.cn.release,record)});
