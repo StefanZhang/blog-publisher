@@ -1,32 +1,51 @@
-# .com 同包生产发布（接入中，未切 DNS）
+# 网站维护发布
 
-日常纯内容自动双站更新见 [CONTENT-PUBLICATION.md](CONTENT-PUBLICATION.md)；以下为保留的人工维护入口。
+日常文章、样式和合规的前端功能仍按 [内容与前端发布](CONTENT-PUBLICATION.md) 自动更新两站。以下入口只用于已审阅的维护版本。域名和 DNS 不随发布变更。
 
-生产源构建固定为私库 `build-production.yml`，配置 `release.production.config.json`；现有 `.cn` `deploy.yml` 与 receiver 保留。不能把 `.cn` artifact 改域后上线。
+## 发布前提
 
-## 一次性配置
+- 两份私有归档都要通过同一源码主线的 GitHub 构建。维护者通过单独 PR 审阅并固定 `content-policy.json` 的源码提交、代码树摘要以及两个策略中的工具链和控制文件哈希。不能让工作流从待发布包自动学习新值。
+- 仅允许受保护的发布器 main，有可信 check，禁止强推和删除。所有网站维护请求通过明确的 `workflow_dispatch` 发起。初始发起账号与重跑账号必须均为指定所有者，复核账号 ID。见 [GitHub 的发起账号和重跑规则](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context)。
+- 网站预览使用受保护的 `content-auto` 环境，只把 Pages 账号和令牌交给固定上传步骤。原 `preview` 人工保护继续用于独立 Worker 和凭据维护。`production` 仍要求 StefanZhang 本人批准。所有环境仅允许保护分支、禁止管理员绕过。不要往源库放 Cloudflare 凭据，不得使用审批接口代点。
+- 输入是源库的构建编号和完整的 `artifactHash`，不能使用 `latest`、ZIP 摘要、Git 提交或另一站的包。核对项目、分支、Git 树、构建尝试、私有归档、封存清单与本地验收。所用维护入口只接受发布器已审阅的基线本身。
+- `content-policy.json` 的 `enabled` 必须为 `true`。关闭时，日常自动发布和本页三个维护入口都停用。可用只读的 `npm run -s ci -- status <合并提交>` 查询已有发布。
+- 共用 Pages 发布锁。等待一项操作完成再请求下一项，发布期间暂停更新两个仓库的主线。共享预览别名会变，查证请以各自固定地址、构建与回执为准。
 
-受保护 publisher main 必须有可信 check，禁止强推/删除。新 `production` Environment 与 preview 一样：StefanZhang 是唯一 required reviewer，禁止管理员绕过，仅 protected branches。生产环境保存 `CLOUDFLARE_API_TOKEN`（仅本账户 Pages Edit）及 `CLOUDFLARE_ACCOUNT_ID`；不授予 DNS、D1 或 Workers 权限，不在私库保存部署 secret。secret 值不进 Git/日志/聊天。工作流在 inspect 阶段检查两个环境，缺失时不上传。
+## .com
 
-`policy.production.json` 绑定独立源码 workflow、完整配置、控制文件、构建程序 SHA；`policy.json` 继续绑定 .cn。两个包分别封存；每个目标的预览到生产均不重建。共享 source-stage 保留私库、current-main、归档下载 SHA、控制文件和 CI loopback 的全部门禁。
+使用私库 `build-production.yml` 对应的包。在受信任的维护终端填入已核对的构建编号 `COM_RUN` 和摘要 `COM_HASH`。下列命令要分步执行。
 
-## 代码/配置维护的 .com 更新入口（人工审批不可代办）
+```sh
+# 正常维护。自动上传预览并验收，只有 production 需要确认。
+gh workflow run publish-production.yml -R StefanZhang/blog-publisher --ref main \
+  -f mode=stage -f build_run_id="$COM_RUN" -f artifact_hash="$COM_HASH"
+```
 
-运行 `publish-sealed-production`，mode=stage，build_run_id 填成功的当前 main **production build** run（或 latest），可填写准确 artifact_hash。
+1. 预览上传到 `release-preview`，固定部署和别名必须逐文件及历史地址验收通过。两端检查 noindex，服务单独只读验收。需要只看预览时，把上面的 `mode=stage` 换为 `mode=preview`，任务在预览结束后停止，不能据此提升。
+2. 维护提升只接受当前任务、同一次尝试的 24 小时内预览回执。本人批准 `production` 后重新下载同一封存包，并重查服务、来源和覆盖范围。上传到 Pages main 后验证部署和项目别名。
+3. 只有第 2 步成功才运行以下正式域只读复验。核对完整文件、历史路径、查询串、服务和首页索引状态。此任务不接收 Pages 凭据。
 
-1. inspect 复核当前源 main、完整私有归档与 production 策略。
-2. 人批准 preview，只上传 release-preview 分支；固定URL及alias逐字节验收与独立服务门禁通过后，保存无内容的 production-preview-proof。
-3. 人批准 production。重新下载同一归档，复核来源、run/attempt/controller、24小时预览、全部文件覆盖；重新读取独立服务。预览证据只从当前 workflow run 获取，不能填任意 proof URL。
-4. 上传同一目录到 Pages main；分别验收固定URL和项目 production pages.dev。回执明确仅为项目生产字节，不宣称正式域已切换。
-5. 首次域名切换由维护者按源库 STATIC-CUTOVER.md 的备份、旧站最终增量、冻结、DNS/规则快照和回退进行，不能由 upload 步骤隐式切域。之后 mode=verify-domain 只读核验正式 .com 全量文件、历史/query、服务与noindex状态，不使用Cloudflare token。
+```sh
+gh workflow run publish-production.yml -R StefanZhang/blog-publisher --ref main \
+  -f mode=verify-domain -f build_run_id="$COM_RUN" -f artifact_hash="$COM_HASH"
+```
 
-workflow 与 .cn 共用 Pages 并发锁；等待 .com 审批期间 .cn preview 更新会排队。首次版本不增加自动 production 轮询；日常维护者可在 Actions UI 或 `gh workflow run publish-production.yml -R StefanZhang/blog-publisher -f mode=stage -f build_run_id=latest` 触发，然后人批准。内容 Agent 仍不能持有代表审批人的 owner Actions-write 或生产密钥。
+## .cn
 
-## 失败与回退
+**此命令授权更新正式 .cn。** 核对 .com 正式验收通过，再使用私库 `deploy.yml` 对应的同提交归档，按以下方式发起。`target` 由发起程序固定填写，无需另点审批。旧的 `request-preview` 命令没有这个参数，GitHub 不接受该请求。只看预览请用上面的 `mode=preview`。
 
-任意策略、预览、服务、字节验证失败都退出非零，保留回执；不得把失败的 .com 验收改为成功或降低资源时限。source main/控制器更新或预览过期需要重新触发审批。upload 成功但后验失败可能已经改变 Pages main；保留 deployment ID，使用预先记录的成功 Pages 版本恢复；首次切域失败恢复精确旧 DNS/规则快照及WordPress原站。失败不自动删除旧包、评论或媒体。
+```sh
+gh workflow run publish-preview.yml -R StefanZhang/blog-publisher --ref main \
+  -f target=stefanzhang.cn -f build_run_id="$CN_RUN" -f artifact_hash="$CN_HASH"
+```
 
-历史 WordPress 和原始备份至少保留30天，退役另行授权。`.cn` 无本次交接元数据，不会因 .com stage 自动换包。网站新ID仍要先发布独立Worker known-ids。
+验证固定 Pages 地址与别名、全部静态文件和历史路径、noindex、服务、接收器清单与容量约束。交接前重查来源和构建尝试。香港接收器只接受整个控制工作流完全成功的交接，不执行包内脚本。交接后需等 `verify-cn.yml` 对应本次 controller 的安装身份和全量验收。这个任务只证明 .cn，.com 以上一步正式域结果为准。
+
+## 失败与恢复
+
+- 拒绝未知版本、过期预览、构建尝试或摘要不一致、任一服务或字节核验失败的请求。修复根因再验原包。已登记的 CN 请求在核对旧任务和现场后，才可对相同输入加 `-f retry=true`。检查源库的 `npm run -s ci -- status <合并提交>`，跳过和排队都不代表交付。
+- 如果上传后验收失败，Pages 可能已更新。保留部署 ID、成功版本、私有归档和两站日志，定位后按已审阅的恢复程序处理，不自动降级、清盘或切换 DNS。撤销预览自动化可通过独立 PR 同步回退工作流、受信任检查和文档。原环境的保护与密钥一直保留。
+- 新增文章 ID 仍须在发布网站前通过原有流程处理 Worker 名单。独立服务、密钥与主机维护不在网站维护入口执行。
 
 ## 首切前说说图片门禁
 

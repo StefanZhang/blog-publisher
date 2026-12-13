@@ -4,8 +4,9 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {checkSeal} from './release/files.mjs';
-import {assertRecord, assertProtection} from './policy.mjs';
-import {readProtection, verifyControllerChecks} from './protection.mjs';
+import {assertRecord, assertRun} from './policy.mjs';
+import {protectSite, requireReviewedBuild} from './site-preview.mjs';
+import {sourceStage} from './source-stage.mjs';
 import {publicReceipt, deploymentOrigin} from './receipt.mjs';
 import {MANIFEST_PATH, CONTROL_FILES, LIMITS} from './lib/delivery-manifest.mjs';
 import {assertServicesReceipt, readCommentPageKeys} from './services.mjs';
@@ -113,8 +114,11 @@ async function main() {
     if (!response.ok) throw Error('GitHub API '+response.status+' at '+endpoint);
     return response.json();
   };
-  assertProtection(await readProtection(env.GH_TOKEN, CONTROLLER), await api('environments/preview'), policy, env.GITHUB_SHA);
-  await verifyControllerChecks(env.GH_TOKEN, CONTROLLER, env.GITHUB_SHA);
+  const review = await protectSite('cn', policy, api, env);
+  const {api: source} = sourceStage({policy,readToken:env.SOURCE_READ_TOKEN,ownToken:env.GH_TOKEN});
+  const run = await source('actions/runs/' + env.SOURCE_RUN);
+  assertRun(run, (await source('branches/main')).commit.sha, policy);
+  await requireReviewedBuild(source, review, run, {...env, BUILD_RUN_ID:env.SOURCE_RUN});
   const payload = await loadHandoff(path.resolve('.work'), policy, env);
   const deploymentID = await publishHandoff(api, payload);
   // Metadata only: no files, content, credentials or private archive locations.

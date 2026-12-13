@@ -124,11 +124,11 @@ test('GitHub cn-pilot ledger accepts app:null, and failed status never returns s
   await assert.rejects(publishHandoff(async()=>({id:77,sha:'c'.repeat(40),environment:'cn-pilot',payload:p}),p),/identity mismatch/);
 });
 
-test('workflow approval names .cn and handoff runs after preview receipt upload',async()=>{
+test('maintenance dispatch names public .cn and handoff runs after preview receipt upload',async()=>{
   const workflow=await fs.readFile(new URL('../.github/workflows/publish-preview.yml',import.meta.url),'utf8');
   assert.match(workflow,/run-name: Preview then update public \.cn/);
   assert.ok(workflow.indexOf('run: node scripts/cn-handoff.mjs')>workflow.indexOf('name: preview-receipt-${{ github.run_id }}'));
   assert.ok(workflow.indexOf('run: node scripts/cn-handoff.mjs')<workflow.indexOf('name: Record preview result'));
   assert.ok(!workflow.includes('environment: cn-pilot'));assert.ok(!workflow.includes('contents: write'));
-  const controller=await fs.readFile(new URL('../scripts/controller.mjs',import.meta.url),'utf8');assert.match(controller,/Approval permits updating the public https:\/\/stefanzhang\.cn/);
+  const controller=await fs.readFile(new URL('../scripts/controller.mjs',import.meta.url),'utf8');assert.match(controller,/This request updates the public https:\/\/stefanzhang\.cn/);
 });

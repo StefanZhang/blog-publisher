@@ -6,15 +6,15 @@ This public repository contains only trusted publishing code. Blog content, imag
 
 新流程见 [CONTENT-PUBLICATION.md](docs/CONTENT-PUBLICATION.md)：LLM 提交内容、样式或前端交互 PR → 两套 PR CI 通过后由授权本地入口合并 → 两目标 main CI 和私有归档 → 自动预览验收 → Pages / 香港发布 → 独立线上验收。`content-policy.json.enabled` 决定是否启用；接入验收前保持关闭。本机合并后立即发送事件，GitHub 每 15 分钟计划兜底检查，可能延迟。
 
-其余代码、配置、服务升级仍使用原人工审批工作流；自动内容入口不降低旧环境的审批规则。正式 `.com` DNS 切换是独立步骤，Pages 项目验收不能冒充正式域验收。
+网站维护按 [维护发布](docs/PRODUCTION.md) 执行。受审阅主线上的精确构建自动预览，`.com` 提升仍须本人批准 `production`。`.cn` 的维护请求会在自动预览及服务验收通过后交给香港节点。域名和 DNS 独立管理。
 
 ## 权限与一次性设置
 
 - main 受保护：PR、成功的 `check`，禁止强推/删除并包含管理员。仅维护者可写本控制仓库；单人维护不要求作者给自己的 PR 做不可能的自我批准，CODEOWNERS仅为审阅路由。
-- `preview` Environment：仅 protected branches，StefanZhang 为 required reviewer，禁止管理员 bypass。允许 Stefan 批准自己手动发起的 run；日常 Agent 使用独立身份，不能是 Stefan 的 owner 会话。
+- `preview` 和 `production` 保留 StefanZhang 为唯一 required reviewer。网站预览使用已有的 `content-auto`。三个环境都仅允许保护分支，禁止管理员绕过。
 - repository secret `SOURCE_READ_TOKEN`：仅私有博客仓库，Actions **Read-only** 和 Contents **Read-only** 的 fine-grained PAT，不含写入、管理或其他仓库。设置到这里，不能设到博客仓库。
-- `preview` Environment secrets：`CLOUDFLARE_ACCOUNT_ID`、仅目标账户 **Cloudflare Pages Edit** 的 `CLOUDFLARE_API_TOKEN`。不要使用 Global API Key、GitHub owner OAuth 或临时 Wrangler OAuth 充当长期 CI secret。Pages 权限是账户级，`--branch`不是 IAM 隔离；维护入口仍需人批准。自动纯内容入口由完整源码基线、指定账号的合并证据、受保护发布器和独立环境约束。
-- 代码维护与日常 LLM 分离：默认日常Agent对本仓库没有Actions/Contents写权限，轮询已能请求preview。若另行授权独立bot触发，必须验证它不是required reviewer；不要把Stefan本人签发的Actions-write PAT交给Agent，它仍代表Stefan，不能靠token名称或窄权限宣称无法审批。推荐独立App/bot只限私有源码库，日常Agent不持有owner会话。
+- 网站预览步骤只引用 `CLOUDFLARE_ACCOUNT_ID` 与限定目标账户 Pages Edit 的 `CLOUDFLARE_API_TOKEN`。Pages 权限为账户级，分支名称不能隔离凭据。独立 Worker 和凭据维护使用原有审批环境，不在网站预览中引用 Worker 令牌。
+- 日常 Agent 不持有发布器写入凭据。维护请求只能由所有者账号在受信任终端发起。授权本地程序代表该账号操作，账号记录不能区分人和代办工具。
 - 所有 secrets 通过 GitHub 设置界面/受控 CLI 写入，不贴在聊天、issue或日志里。记录 token 到期日，在到期前由维护者轮换并重跑预览。
 
 ## 固定策略与升级
@@ -23,7 +23,7 @@ This public repository contains only trusted publishing code. Blog content, imag
 
 Node 固定 `.nvmrc`；Actions固定commit SHA；Wrangler固定4.45.0。更新通过本控制仓库PR及其测试进行。可信 verifier 与交付manifest校验器在这里独立维护；不从待发布包加载代码。
 
-本入口做Pages预览静态验收与公开 `.cn` 静态更新交接；`.com`、DNS和独立点赞/阅读量/D1/Artalk服务不由此入口修改。`cn-pilot` 是交接记录，不是新增的workflow Environment审批或Secret容器；仍由已有preview人工审批约束。不能把本入口的static receipt当作full服务验收。
+`publish-preview.yml` 必须携带 `target=stefanzhang.cn`，这个请求会更新公开 `.cn`。旧的 `request-preview` 不再可用。[维护命令和单独预览](docs/PRODUCTION.md)已分开。验证固定部署、预览别名与服务后才写入 `cn-pilot` 交接记录。只有完整工作流成功后香港接收器才可安装，安装与正式域复验另有独立工作流。
 
 ## 发布审计护栏
 
@@ -38,7 +38,7 @@ Pages部署元数据显式使用已批准的博客源码commit与CI run，控制
 
 ## 保护查询的真实权限范围
 
-真实PR CI已经验证：自带contents:read token不能查询完整branchProtectionRule/管理专用REST保护接口。现在使用refUpdateRule与branch状态核对可信check(app15368)、对everyone强制、禁强推/删除，环境只允许精确的Stefan User reviewer/protected branches且禁止bypass。发布inspect/stage另用checks:read要求当前controller SHA已有成功可信check，不以“protected=true”冒充这些证据。
+真实PR CI已经验证：自带contents:read token不能查询完整branchProtectionRule/管理专用REST保护接口。现在使用refUpdateRule与branch状态核对可信check(app15368)、对everyone强制、禁强推/删除，环境仅允许保护分支并禁止绕过，另行核对人工环境的唯一审批人和自动环境的分支规则。发布inspect/stage另用checks:read要求当前controller SHA已有成功可信check，不以“protected=true”冒充这些证据。
 
 管理员专属strict及完整bypass配置仍需维护者审计，不宣称全部保护字段自动覆盖；不为查询新增admin secret。单人仓库required review count仍可为0；日常Agent不持有owner身份。
 
