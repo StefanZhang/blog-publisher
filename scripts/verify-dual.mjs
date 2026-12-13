@@ -1,7 +1,7 @@
 // Runs after the publishing run completes, so the HK receiver cannot deadlock on this check.
 import fs from 'node:fs/promises';import path from 'node:path';
 import {sourceStage} from './source-stage.mjs';
-import {trustedHandoff} from './verify-cn.mjs';
+import {trustedHandoff,handoffReader} from './verify-cn.mjs';
 import {assertRun} from './policy.mjs';
 import {assertPair,assertRemoteCoverage} from './content-policy.mjs';
 import {execute} from './likes-deploy.mjs';
@@ -14,7 +14,7 @@ async function main(){
   if(env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_WORKFLOW_REF!==repo+'/.github/workflows/verify-cn.yml@refs/heads/main'||!['workflow_run','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)||!/^\d+$/.test(env.CONTROLLER_RUN||''))throw Error('Untrusted online verifier context');
   const policies={cn:JSON.parse(await fs.readFile('policy.json')),com:JSON.parse(await fs.readFile('policy.production.json'))};
   const stages=Object.fromEntries(Object.entries(policies).map(([target,policy])=>[target,sourceStage({policy,root:path.resolve('.work/online-'+target),readToken:env.SOURCE_READ_TOKEN,ownToken:env.GH_TOKEN})]));
-  const own=endpoint=>stages.cn.api(endpoint,true);
+  const own=handoffReader(env.GH_TOKEN);
   const run=await own('actions/runs/'+env.CONTROLLER_RUN);
   const trusted=await trustedHandoff(own,env.CONTROLLER_RUN);
   if(trusted.skipped)return;

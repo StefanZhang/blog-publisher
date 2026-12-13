@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {digest} from '../scripts/release/files.mjs';
-import {assertControllerRun,trustedHandoff,verifyCN} from '../scripts/verify-cn.mjs';
+import {assertControllerRun,trustedHandoff,verifyCN,handoffReader} from '../scripts/verify-cn.mjs';
 
 function fixture(){
  const home=Buffer.from('<h1>private fixture homepage bytes</h1>'), calls=[];
@@ -61,7 +61,7 @@ test('untrusted controller, attempt, bot, status and deployment are rejected bef
 });
 
 test('a healthy old site times out if manifest is not this approved version',async()=>{
- const f=fixture();f.staleForever=true;const r=await f.audit();assert.equal(r.passed,false);assert.equal(r.manifestMatched,false);assert.equal(r.filesChecked,0);assert.equal(r.failures[0].check,'manifest');assert.match(r.failures[0].error,/deadline/);
+ const f=fixture();f.staleForever=true;const r=await f.audit();assert.equal(r.status,'timeout-unconfirmed');assert.equal(r.passed,false);assert.equal(r.manifestMatched,false);assert.equal(r.filesChecked,0);assert.equal(r.failures[0].check,'manifest');assert.match(r.failures[0].error,/deadline/);
  assert.equal(f.calls.filter(c=>c.url?.endsWith('/manifest.json')).length,3);assert.equal(f.calls.some(c=>c.url?.endsWith('/healthz')),false);
 });
 
@@ -74,7 +74,41 @@ test('matching manifest cannot hide stale homepage, bad health/www or a later co
 
 test('workflow is read-only, main-only, independently triggered and retains only metadata receipt',async()=>{
  const workflow=await fs.readFile(new URL('../.github/workflows/verify-cn.yml',import.meta.url),'utf8');
- assert.match(workflow,/workflows: \[publish-sealed-preview, publish-content-dual\]/);assert.match(workflow,/types: \[completed\]/);assert.match(workflow,/timeout-minutes: 40/);
- assert.match(workflow,/contents: read\n  actions: read/);assert.ok(!/: write|environment:|CLOUDFLARE_|SSH/.test(workflow));assert.match(workflow,/SOURCE_READ_TOKEN/);
+ assert.match(workflow,/workflows: \[publish-sealed-preview, publish-content-dual\]/);assert.match(workflow,/types: \[completed\]/);assert.match(workflow,/timeout-minutes: 65\b/);
+ const minutes=Number(workflow.match(/timeout-minutes: (\d+)/)[1]);
+ const verify=await fs.readFile(new URL('../scripts/verify-cn.mjs',import.meta.url),'utf8');
+ const full=await fs.readFile(new URL('../scripts/verify-dual.mjs',import.meta.url),'utf8');
+ // Keep all three existing limits intact and reserve time to download and report.
+ assert.match(verify,/waitMs=15\*60000/);
+ assert.match(full,/target==='cn'\?25\*60\*1000:10\*60\*1000/);
+ assert.ok(minutes>=15+25+10+15);
+ assert.match(workflow,/contents: read\n  actions: read\n  deployments: read\nconcurrency:/);assert.ok(!/: write|environment:|CLOUDFLARE_|SSH/.test(workflow));assert.match(workflow,/SOURCE_READ_TOKEN/);
  assert.match(workflow,/ref: main/);assert.match(workflow,/path: \.work\/cn-installation-identity\.json/);
+});
+
+test('handoff reads use one fixed read-only identity and never echo unreviewed responses',async()=>{
+ const token='fixture-read-only',calls=[],sleeps=[];
+ const endpoint='deployments/123/statuses?per_page=1';
+ const api=handoffReader(token,async (url,init)=>{
+   calls.push(url);
+   assert.equal(init.redirect,'manual');
+   assert.equal(init.headers.Authorization,'Bearer '+token);
+   return new Response('private body',{status:403,headers:{'x-ratelimit-remaining':'0','x-github-request-id':'FE38:2EEA:353','secret':'secret'}});
+ },ms=>sleeps.push(ms));
+ for(const bad of ['https://other.invalid','../foo','releases','deployments/3','actions/runs/22?other'])await assert.rejects(api(bad),/Unreviewed/);
+ await assert.rejects(api(endpoint),{message:'GitHub deployment-status HTTP 403 request=FE38:2EEA:353 remaining=0 retryAfter=-'});
+ assert.deepEqual(calls,['https://api.github.com/repos/StefanZhang/blog-publisher/'+endpoint]);
+ assert.deepEqual(sleeps,[]);
+});
+test('temporary responses permit bounded GET retries only, never a retry after a definitive denial',async()=>{
+ let calls=0;const waits=[];
+ const api=handoffReader('test',async()=>++calls===1?new Response(null,{status:503}):
+   calls===2?new Response(null,{status:429,headers:{'retry-after':'3'}}):Response.json({ok:true}),ms=>waits.push(ms));
+ assert.deepEqual(await api('actions/runs/33'),{ok:true});
+ assert.deepEqual(waits,[1000,3000]);
+ for(const [status,retry,expected] of [[403,'30',1],[429,'invalid',1],[401,'1',1],[502,'1',3],[404,'',1]]){
+   let n=0;
+   const fail=handoffReader('test',async()=>{n++;return new Response(null,{status,headers:{'retry-after':retry}});},()=>{});
+   await assert.rejects(fail('actions/runs/123'),/GitHub run HTTP/);assert.equal(n,expected);
+ }
 });

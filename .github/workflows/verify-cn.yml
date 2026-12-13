@@ -13,6 +13,7 @@ on:
 permissions:
   contents: read
   actions: read
+  deployments: read
 concurrency:
   group: cn-identity-${{ inputs.controller_run_id || github.event.workflow_run.id }}
   cancel-in-progress: false
@@ -24,7 +25,9 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == 'StefanZhang/blog-publisher'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # 15 min installation + 10 min COM + 25 min CN, with time for both
+    # private downloads, independent services, diagnostics and receipt upload.
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
