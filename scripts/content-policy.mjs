@@ -6,7 +6,7 @@ export const AUTO_WORKFLOW='StefanZhang/blog-publisher/.github/workflows/publish
 export const SOURCE='StefanZhang/stefans_blog';
 const SHA=/^[a-f0-9]{40}$/;
 const gitSha=value=>typeof value==='string'&&SHA.test(value);
-export const contentPath=p=>typeof p==='string'&&(/^src\/content\/posts\/[1-9]\d*\.md$/.test(p)||/^src\/content\/notes\/note-\d+\.md$/.test(p)||/^assets\/uploads\/(?:[A-Za-z0-9_\-]+\/)*[^/\\\x00-\x1f]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(p));
+export const contentPath=p=>typeof p==='string'&&(/^src\/content\/posts\/[1-9]\d{0,19}\.md$/.test(p)||/^src\/content\/notes\/note-\d{2,10}\.md$/.test(p)||/^assets\/uploads\/(?:[A-Za-z0-9_\-]+\/)*[^/\\\x00-\x1f]+\.(?:png|jpe?g|webp|gif)$/i.test(p));
 export const contentChange=f=>contentPath(f.filename)&&!f.previous_filename&&(f.status==='added'||(f.status==='modified'&&f.filename.startsWith('src/content/')));
 export async function readSourceTree(api,commit) {
   if(!gitSha(commit))throw Error('Invalid Git commit identity');
