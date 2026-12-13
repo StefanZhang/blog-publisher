@@ -1,3 +1,4 @@
+import { verifiedDelivery } from './lib/verified-delivery.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {sourceStage} from './source-stage.mjs';import {readProtection,verifyControllerChecks} from './protection.mjs';import {assertProtection} from './policy.mjs';import {assertProductionContext,assertProductionProof} from './production-policy.mjs';import {checkSeal,atomicJson} from './release/files.mjs';import {readCommentPageKeys,verifyServices} from './services.mjs';import {deploymentOrigin} from './receipt.mjs';
 const policy=JSON.parse(await fs.readFile(new URL('../policy.production.json',import.meta.url),'utf8'));
@@ -40,7 +41,9 @@ async function main(){
    const proof=await verify('https://stefanzhang.com',true);await serviceProof(record);
    const response=await fetch('https://stefanzhang.com/',{redirect:'manual',signal:AbortSignal.timeout(20000)});
    if(response.status!==200||/noindex/i.test(response.headers.get('x-robots-tag')||''))throw Error('Production homepage status/indexing failed');await response.body?.cancel();
-   await atomicJson('.work/production-domain-receipt.json',proof);await summary('Pages production alias and formal .com full HTTP acceptance passed for '+record.artifactHash);
+   const count=async name=>JSON.parse(await fs.readFile(path.join(root,'release',name),'utf8')).length;
+   const bound=verifiedDelivery(proof,record,run,await count('legacy-urls.json')+await count('query-urls.json'));
+   await atomicJson('.work/production-domain-receipt.json',bound);await summary('Pages production alias and formal .com full HTTP acceptance passed for '+record.artifactHash);
   }
   return;
  }
