@@ -1,3 +1,4 @@
+import {waitForAttachmentRoutes} from '../lib/pages-readiness.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';
 import {atomicJson,checkSeal,digest} from './files.mjs';
 import {hasLocalImagePolicy} from '../lib/image-refs.mjs';
@@ -11,6 +12,12 @@ const target=verificationTarget(process.argv[baseIndex+1],record.config,{local})
 const {base}=target;
 if(full&&record.migrationGaps.length)throw new Error('Full release blocked by migration gaps: '+record.migrationGaps.join('; '));
 const failures=[];let checked=0;
+const cases=JSON.parse(await fs.readFile(path.join(release,'legacy-urls.json'),'utf8'));
+let readiness;
+if(target.kind==='pages'&&/^[a-f0-9]{8,32}\./.test(base.hostname)){
+ const routes=JSON.parse(await fs.readFile(path.join(release,'site/_routes.json'),'utf8'));
+ readiness=await waitForAttachmentRoutes(base,routes,cases);
+}
 const started=performance.now(),slowResources=[];
 const urls=Object.entries(record.files).filter(([name])=>!['_headers','_redirects','_worker.js','_routes.json'].includes(name));
 const encodePath=name=>name.split('/').map(encodeURIComponent).join('/');
@@ -35,7 +42,6 @@ await forEachConcurrent(urls,6,async([name,meta])=>{
  checked++;if(checked%500===0)console.log('verified files',checked,'/',urls.length);
 });
 const resourcesMs=Math.round(performance.now()-started),legacyStarted=performance.now();
-const cases=JSON.parse(await fs.readFile(path.join(release,'legacy-urls.json'),'utf8'));
 // .com Zone redirects and .cn local routing must both cover historical queries.
 // Pages preview and the development server do not implement these host rules.
 if(target.queries)cases.push(...JSON.parse(await fs.readFile(path.join(release,'query-urls.json'),'utf8')));
@@ -74,7 +80,7 @@ if(full){
   await r.body?.cancel();services.push('artalk-assets');
  }catch(error){failures.push({url:record.config.artalkServer,error:error.message});}
 }
-const receipt={schema:1,kind:local?'local':'remote',scope:full?'full':'static',releaseHash:record.artifactHash,base:base.origin,verifiedAt:new Date().toISOString(),filesChecked:checked,legacyUrlsChecked:cases.length,timing:{resourcesMs,legacyMs,slowResources},services,failures,passed:!failures.length};
+const receipt={schema:1,kind:local?'local':'remote',scope:full?'full':'static',releaseHash:record.artifactHash,base:base.origin,verifiedAt:new Date().toISOString(),filesChecked:checked,legacyUrlsChecked:cases.length,timing:{readiness,resourcesMs,legacyMs,slowResources},services,failures,passed:!failures.length};
 const file=path.join(release,local?'verified-local.json':full?'verified-full.json':'verified-static.json');await atomicJson(file,receipt);
 console.log('files',checked,'legacy URLs',cases.length,'failures',failures.length,'scope',receipt.scope,'kind',receipt.kind);
 for(const f of failures.slice(0,20))console.error(f.url,f.error);
