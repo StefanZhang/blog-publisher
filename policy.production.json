@@ -58,7 +58,7 @@
     "scripts/lib/authoring.mjs": "7cd6a4e399e31c762ff1c46188351b3e10c397c7b99585c96fe7c28855e49017",
     "scripts/lib/passage-review.mjs": "1a9c7391807728ae4ff69e437c0669c08f344046d9644fbace23698b4c9a3ee3",
     "scripts/release/asset-window.mjs": "7ac1aa527bb57d9507e6d8aa8bfd033041e209a1abfc58e517daffabee1eb9a7",
-    "scripts/release/pin-assets.mjs": "5cebe0fe5f277edb84c5c7adf37a170fc728bc33bf0ff4e14243805efe1bdac4",
+    "scripts/release/pin-assets.mjs": "ef1587c0c62efe7fef91d6b3b1b1e86b1b6319aeed43a3cd266c3d239dc3bdd2",
     "migration/astro-window/seed.json": "aee0343a835b7a232a7bec95ccf38371c89fc9bb10ac7f0880bc419d58453f7d"
   }
 }
