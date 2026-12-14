@@ -142,7 +142,7 @@ export async function publishWorker({policy, ids, worker, cf, wrangler, verify, 
     await verify(ids);
     const accepted = activeVersion(await cf('deployments'));
     if (accepted.deploymentId !== after.deploymentId || accepted.versionId !== after.versionId) throw Error('Active deployment changed during publication acceptance');
-    return {workerVersion:uploaded,deploymentId:after.deploymentId,previousVersion:before.versionId,idsSHA256:idsHash(ids),idCount:ids.length};
+    return {workerVersion:uploaded,deploymentId:after.deploymentId,previousVersion:before.versionId,idsSHA256:idsHash(ids),idCount:ids.length,changed:true};
   } catch (failure) {
     let current;
     try { current = activeVersion(await cf('deployments')); }

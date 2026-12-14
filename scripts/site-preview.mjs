@@ -37,6 +37,11 @@ export function assertSelection(id, hash) {
 export async function protectSite(target, policy, own, env = process.env, request = fetch) {
   const review = JSON.parse(await fs.readFile(new URL('../content-policy.json', import.meta.url)));
   assertSiteDispatch(target, env, review);
+  await protectEnvironments(target, policy, review, own, env, request);
+  return review;
+}
+
+export async function protectEnvironments(target, policy, review, own, env, request = fetch) {
   if (policy.controllerRepo !== repo || policy.reviewer !== review.merger)
     throw Error('Wrong maintenance owner or controller');
   const branch = await readProtection(env.GH_TOKEN, repo, request);
@@ -51,7 +56,6 @@ export async function protectSite(target, policy, own, env = process.env, reques
     assertProtection(branch, guarded, policy, env.GITHUB_SHA);
   }
   await verifyControllerChecks(env.GH_TOKEN, repo, env.GITHUB_SHA, request);
-  return review;
 }
 
 // Only a baseline already reviewed in this repository may use the maintenance

@@ -6,14 +6,14 @@ This public repository contains only trusted publishing code. Blog content, imag
 
 新流程见 [CONTENT-PUBLICATION.md](docs/CONTENT-PUBLICATION.md)：LLM 提交内容、样式或前端交互 PR → 两套 PR CI 通过后由授权本地入口合并 → 两目标 main CI 和私有归档 → 自动预览验收 → Pages / 香港发布 → 独立线上验收。`content-policy.json.enabled` 决定是否启用；接入验收前保持关闭。本机合并后立即发送事件，GitHub 每 15 分钟计划兜底检查，可能延迟。
 
-网站维护按 [维护发布](docs/PRODUCTION.md) 执行。受审阅主线上的精确构建自动预览，`.com` 提升仍须本人批准 `production`。`.cn` 的维护请求会在自动预览及服务验收通过后交给香港节点。域名和 DNS 独立管理。
+网站维护按 [维护发布](docs/PRODUCTION.md) 执行。使用已复核的主线版本和两个封存包发出一次 `reviewed_pair` 请求。预览、正式提升、香港交接和验收自动执行。保留原来的分站维护入口供故障处理。域名和 DNS 独立管理。
 
 ## 权限与一次性设置
 
 - main 受保护：PR、成功的 `check`，禁止强推/删除并包含管理员。仅维护者可写本控制仓库；单人维护不要求作者给自己的 PR 做不可能的自我批准，CODEOWNERS仅为审阅路由。
-- `preview` 和 `production` 保留 StefanZhang 为唯一 required reviewer。网站预览使用已有的 `content-auto`。三个环境都仅允许保护分支，禁止管理员绕过。
+- `preview` 和 `production` 保留 StefanZhang 为唯一 required reviewer。网站双站发布和预览使用已有的 `content-auto`。三个环境都仅允许保护分支，禁止管理员绕过。
 - repository secret `SOURCE_READ_TOKEN`：仅私有博客仓库，Actions **Read-only** 和 Contents **Read-only** 的 fine-grained PAT，不含写入、管理或其他仓库。设置到这里，不能设到博客仓库。
-- 网站预览步骤只引用 `CLOUDFLARE_ACCOUNT_ID` 与限定目标账户 Pages Edit 的 `CLOUDFLARE_API_TOKEN`。Pages 权限为账户级，分支名称不能隔离凭据。独立 Worker 和凭据维护使用原有审批环境，不在网站预览中引用 Worker 令牌。
+- 网站维护的自动双站与预览步骤只引用 `CLOUDFLARE_ACCOUNT_ID` 与限定目标账户 Pages Edit 的 `CLOUDFLARE_API_TOKEN`。Pages 权限为账户级，分支名称不能隔离凭据。独立 Worker 和凭据维护使用原有审批环境，不在网站预览中引用 Worker 令牌。
 - 日常 Agent 不持有发布器写入凭据。维护请求只能由所有者账号在受信任终端发起。授权本地程序代表该账号操作，账号记录不能区分人和代办工具。
 - 所有 secrets 通过 GitHub 设置界面/受控 CLI 写入，不贴在聊天、issue或日志里。记录 token 到期日，在到期前由维护者轮换并重跑预览。
 
