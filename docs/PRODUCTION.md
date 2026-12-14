@@ -6,17 +6,33 @@
 
 - 两份私有归档都要通过同一源码主线的 GitHub 构建。维护者通过单独 PR 审阅并固定 `content-policy.json` 的源码提交、代码树摘要以及两个策略中的工具链和控制文件哈希。不能让工作流从待发布包自动学习新值。
 - 仅允许受保护的发布器 main，有可信 check，禁止强推和删除。所有网站维护请求通过明确的 `workflow_dispatch` 发起。初始发起账号与重跑账号必须均为指定所有者，复核账号 ID。见 [GitHub 的发起账号和重跑规则](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context)。
-- 网站预览使用受保护的 `content-auto` 环境，只把 Pages 账号和令牌交给固定上传步骤。原 `preview` 人工保护继续用于独立 Worker 和凭据维护。`production` 仍要求 StefanZhang 本人批准。所有环境仅允许保护分支、禁止管理员绕过。不要往源库放 Cloudflare 凭据，不得使用审批接口代点。
+- 双站维护和网站预览使用受保护的 `content-auto` 环境。维护模式只传 Pages 账号和令牌，不传 Worker 令牌。原 `preview` 人工保护继续用于独立 Worker 和凭据维护。备用的分站提升沿用 `production` 本人审批。所有环境仅允许保护分支、禁止管理员绕过。不要往源库放 Cloudflare 凭据，不得使用审批接口代点。
 - 输入是源库的构建编号和完整的 `artifactHash`，不能使用 `latest`、ZIP 摘要、Git 提交或另一站的包。核对项目、分支、Git 树、构建尝试、私有归档、封存清单与本地验收。所用维护入口只接受发布器已审阅的基线本身。
-- `content-policy.json` 的 `enabled` 必须为 `true`。关闭时，日常自动发布和本页三个维护入口都停用。可用只读的 `npm run -s ci -- status <合并提交>` 查询已有发布。
+- `content-policy.json` 的 `enabled` 必须为 `true`。关闭时，日常自动发布和本页所有维护入口都停用。可用只读的 `npm run -s ci -- status <合并提交>` 查询已有发布。
 - 共用 Pages 发布锁。等待一项操作完成再请求下一项，发布期间暂停更新两个仓库的主线。共享预览别名会变，查证请以各自固定地址、构建与回执为准。
 
-## .com
+## 日常维护用一次双站请求
+
+所有者授权的维护终端在源码和发布器两个 PR 合并、各自主线 CI 都成功后发起。维护者或获授权的工具先按源码合并提交恢复并检查两份私有归档。使用恢复结果中两个目标的 `sourceRun`、`sourceAttempt` 和 `artifactHash`。核对产物差异和目标后再运行。该命令请求发布两个正式域，无需环境点选。
+
+```sh
+gh workflow run publish-content.yml -R StefanZhang/blog-publisher --ref main \
+  -f reviewed_pair="$SOURCE_SHA/$COM_RUN:$COM_ATTEMPT:$COM_HASH/$CN_RUN:$CN_ATTEMPT:$CN_HASH"
+```
+
+1. `SOURCE_SHA` 必须既是发布器 PR 已固定的 40 位基线，又是私库当前 main。两站分别读取该提交最新 push 检查和最新 workflow_dispatch 构建及归档，核对原发起人和重跑人、工作流 ID、尝试号、包摘要、代码树、站点控制文件、内容和退役资源。定时器和普通 `source_commit` 都没有这项授权。
+2. 分别验收两份预览的固定地址、当时的别名和 noindex。只读检查服务，复核两份包和当前线上版本后提升同一 COM 包。COM 项目、正式域、服务检查通过后，才把已验的 CN 包交给香港。仅检查点赞已知 ID，不能改 Worker 或新增 ID，新增文章走内容发布。
+3. 等待发布运行成功，随后核对 `Verify CN installation - controller <本次运行编号>`。必须验收安装身份和两站全部资源、历史链接、查询串及服务。私库执行 `npm run -s ci -- status <合并提交> <恢复目录>`，确认两个域均验收并匹配。不能把空跑、交接或单站成功报成完成。
+4. 失败先看回执，核对是否已有部分上线。验收失败优先只重跑独立检查。已有请求默认去重，只有发布记录明确失败且确认仍应重试时，才携带相同参数和 `-f retry=true` 再发。已交接、取消或证据不清时先核实，不覆盖未知状态。
+
+## 备用分站流程
+
+### .com
 
 使用私库 `build-production.yml` 对应的包。在受信任的维护终端填入已核对的构建编号 `COM_RUN` 和摘要 `COM_HASH`。下列命令要分步执行。
 
 ```sh
-# 正常维护。自动上传预览并验收，只有 production 需要确认。
+# 仅在需要原分站流程时使用。自动验收预览，production 仍需本人确认。
 gh workflow run publish-production.yml -R StefanZhang/blog-publisher --ref main \
   -f mode=stage -f build_run_id="$COM_RUN" -f artifact_hash="$COM_HASH"
 ```
@@ -30,7 +46,7 @@ gh workflow run publish-production.yml -R StefanZhang/blog-publisher --ref main 
   -f mode=verify-domain -f build_run_id="$COM_RUN" -f artifact_hash="$COM_HASH"
 ```
 
-## .cn
+### .cn
 
 **此命令授权更新正式 .cn。** 核对 .com 正式验收通过，再使用私库 `deploy.yml` 对应的同提交归档，按以下方式发起。`target` 由发起程序固定填写，无需另点审批。旧的 `request-preview` 命令没有这个参数，GitHub 不接受该请求。只看预览请用上面的 `mode=preview`。
 

@@ -112,7 +112,7 @@ function harness() {
 }
 test('successful flow uploads and verifies before promotion, preserves triggers and records exact version',async()=>{
  const h=harness();const result=await publishWorker(h.options);
- assert.equal(result.workerVersion,newVersion);assert.equal(result.idsSHA256,idsHash(['21','22']));
+ assert.equal(result.changed,true);assert.equal(result.workerVersion,newVersion);assert.equal(result.idsSHA256,idsHash(['21','22']));
  assert.deepEqual(h.calls.map(c=>c.slice(0,2)),[['versions','upload'],['versions','deploy']]);
  assert.ok(h.calls[0].includes('--experimental-auto-create=false'));
  assert.equal(h.calls[1][2],newVersion+'@100%');assert.deepEqual(h.verified,[['21'],['21','22']]);

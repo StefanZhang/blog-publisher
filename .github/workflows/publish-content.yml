@@ -9,6 +9,10 @@ on:
         description: Exact source main after a content merge; wait for both push archives
         type: string
         required: false
+      reviewed_pair:
+        description: 'Publish reviewed site maintenance to BOTH sites. Exact SHA/COM-run:attempt:hash/CN-run:attempt:hash'
+        type: string
+        required: false
       readiness_only:
         description: Read-only credentials and paired archive integration test; no publication
         type: boolean
@@ -26,7 +30,11 @@ jobs:
   inspect:
     env:
       SOURCE_EVENT: ${{ inputs.source_commit }}
-    if: github.ref == 'refs/heads/main' && !inputs.readiness_only
+      REVIEWED_PAIR: ${{ inputs.reviewed_pair }}
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.readiness_only &&
+      (!inputs.reviewed_pair || (github.event_name == 'workflow_dispatch' &&
+      github.actor == 'StefanZhang' && github.actor_id == '10293941' && github.triggering_actor == github.actor))
     runs-on: ubuntu-24.04
     timeout-minutes: 68
     permissions:
@@ -59,8 +67,12 @@ jobs:
   publish:
     env:
       SOURCE_EVENT: ${{ inputs.source_commit }}
+      REVIEWED_PAIR: ${{ inputs.reviewed_pair }}
     needs: inspect
-    if: needs.inspect.outputs.eligible == 'true'
+    if: >-
+      needs.inspect.outputs.eligible == 'true' && github.ref == 'refs/heads/main' &&
+      (!inputs.reviewed_pair || (github.event_name == 'workflow_dispatch' &&
+      github.actor == 'StefanZhang' && github.actor_id == '10293941' && github.triggering_actor == github.actor))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: content-auto
@@ -91,7 +103,8 @@ jobs:
           LEDGER_ID: ${{ needs.inspect.outputs.ledgerId }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_LIKES_API_TOKEN: ${{ secrets.CLOUDFLARE_LIKES_API_TOKEN }}
+          # Site maintenance is read-only for independent services.
+          CLOUDFLARE_LIKES_API_TOKEN: ${{ !inputs.reviewed_pair && secrets.CLOUDFLARE_LIKES_API_TOKEN || '' }}
       - name: Preserve metadata only, including partial failures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -113,7 +126,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
   readiness:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.readiness_only
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.readiness_only && !inputs.reviewed_pair
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: content-auto
