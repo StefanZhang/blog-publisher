@@ -1,3 +1,4 @@
+import {requireCurrentBase} from './asset-window.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';
 import {sourceStage} from './source-stage.mjs';
 import {assertSelection, protectSite, requireReviewedBuild} from './site-preview.mjs';
@@ -27,6 +28,7 @@ async function main(){
   if(duplicate&&process.env.RETRY!=='true'){await summary('Build '+run.id+' already requested. No duplicate deployment. Use explicit retry after checking prior run.');await emit({eligible:false});return;}
  }
  const {record}=await download(run);
+ await requireCurrentBase(record,{handoff:true});
  if(command==='inspect'){
   const ledger=await api('deployments',true,{ref:process.env.GITHUB_SHA,environment:'preview-request',auto_merge:false,required_contexts:[],transient_environment:true,payload:{source_run_id:String(run.id),source_commit:run.head_sha,artifact_hash:record.artifactHash},description:'Verify preview before automatic public .cn delivery '+run.id});
   await api('deployments/'+ledger.id+'/statuses',true,{state:'queued',log_url:process.env.RUN_URL,description:'Queued for automatic preview verification'});

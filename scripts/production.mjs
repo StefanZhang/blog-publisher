@@ -1,3 +1,4 @@
+import {requireCurrentBase} from './asset-window.mjs';
 import { verifiedDelivery } from './lib/verified-delivery.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';import {spawnSync} from 'node:child_process';
 import {sourceStage} from './source-stage.mjs';import {assertSelection, protectSite, requireReviewedBuild} from './site-preview.mjs';
@@ -24,6 +25,7 @@ async function main(){
   const run=await currentRun();if(!run)throw Error('No successful current-main production build');
   await requireReviewedBuild(api,review,run);
   const {record}=await download(run);
+  if(command==='inspect'||command==='stage-production')await requireCurrentBase(record);
   if(command==='inspect'){
    if(env.GITHUB_OUTPUT)await fs.appendFile(env.GITHUB_OUTPUT,`build_run_id=${run.id}\nbuild_attempt=${run.run_attempt}\nsource_commit=${run.head_sha}\nartifact_hash=${record.artifactHash}\n`);
    await summary(`## .com candidate — approval does not change DNS\nSource CI: https://github.com/${policy.sourceRepo}/actions/runs/${run.id}\nCommit: ${run.head_sha}\nArtifact: ${record.artifactHash}\nPreview uploads run automatically. Only stage mode can promote the SAME package to Pages main after production review. verify-domain only reads. DNS and .cn delivery stay unchanged.`);return;

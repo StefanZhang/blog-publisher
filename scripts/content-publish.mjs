@@ -1,3 +1,4 @@
+import {requireCurrentBase,assertWindowPair} from './asset-window.mjs';
 // Trusted controller: source archives are data, never executable publication scripts.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -101,6 +102,8 @@ export async function main(env=process.env) {
     } else assertMergeApproval(proof,runs[target],config,source);
   }
   assertPair(packages.cn.record,packages.com.record,source);
+  assertWindowPair(packages.cn.record.files,packages.com.record.files);
+  if(mode==='publish')await Promise.all(Object.values(packages).map(pkg=>requireCurrentBase(pkg.record)));
   await verifyFrontendChecks(api,proofs.cn,proofs.com,prior,env.GITHUB_SHA);
   const identity={sourceCommit,cnAttempt:String(runs.cn.run_attempt),comAttempt:String(runs.com.run_attempt),cnRun:String(runs.cn.id),comRun:String(runs.com.id),cnHash:packages.cn.record.artifactHash,comHash:packages.com.record.artifactHash};
   if(mode==='inspect') {
@@ -137,11 +140,11 @@ export async function main(env=process.env) {
     servicesReceipt=await verifyServices({record:packages.cn.record,policy:policies.cn,env:cnEnv,pageKeys});
     if(!servicesReceipt.passed)throw Error('Independent services failed');receipt.services=servicesReceipt;
     },
-    comProduction:async()=>{const productionURL=await upload('com','main');
+    comProduction:async()=>{await requireCurrentBase(packages.com.record);const productionURL=await upload('com','main');
     receipt.targets.com={deploymentURL:productionURL,fixed:await verify('com',productionURL),project:await verify('com','https://stefanzhang-com.pages.dev')};
     if(config.comVerificationBase==='https://stefanzhang.com')receipt.targets.com.formal=await verify('com',config.comVerificationBase,true);
     },
-    cnHandoff:async()=>{await recheck();
+    cnHandoff:async()=>{await recheck();await requireCurrentBase(packages.cn.record,{handoff:true});
     const publicProof=publicReceipt(packages.cn.record,cnPreview.alias,cnEnv,cnPreview.fixed);
     const handoff=handoffPayload({record:packages.cn.record,alias:cnPreview.alias,fixed:cnPreview.fixed,receipt:publicProof,servicesReceipt,pageKeys,
       manifestBytes:await fs.readFile(path.join(packages.cn.release,'site',MANIFEST_PATH.slice(1))),legacyCount:(await readJSON(path.join(packages.cn.release,'legacy-urls.json'))).length,policy:policies.cn,env:cnEnv});

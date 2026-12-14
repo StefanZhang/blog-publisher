@@ -1,3 +1,4 @@
+import {requireCurrentBase} from './asset-window.mjs';
 import {validateDeliveryInventory} from './cn-inventory.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -69,10 +70,11 @@ export function handoffPayload({record, alias, fixed, receipt, servicesReceipt, 
     publicationOrigin:PUBLICATION, canonicalOrigin:CANONICAL});
 }
 
-export async function loadHandoff(root, policy, env) {
+export async function loadHandoff(root, policy, env, checkBase) {
   assertHandoffContext(env);
   const release = path.join(root, 'release');
   const record = await checkSeal(release);
+  if(checkBase)await checkBase(record,{handoff:true});
   const read = name => fs.readFile(path.join(root, name), 'utf8').then(JSON.parse);
   const identity = record.files[MANIFEST_PATH.slice(1)];
   if (!identity || identity.bytes < 1 || identity.bytes > LIMITS.manifestBytes) throw Error('Missing or oversized delivery manifest');
@@ -119,7 +121,7 @@ async function main() {
   const run = await source('actions/runs/' + env.SOURCE_RUN);
   assertRun(run, (await source('branches/main')).commit.sha, policy);
   await requireReviewedBuild(source, review, run, {...env, BUILD_RUN_ID:env.SOURCE_RUN});
-  const payload = await loadHandoff(path.resolve('.work'), policy, env);
+  const payload = await loadHandoff(path.resolve('.work'), policy, env, requireCurrentBase);
   const deploymentID = await publishHandoff(api, payload);
   // Metadata only: no files, content, credentials or private archive locations.
   await fs.writeFile('.work/cn-handoff.json', JSON.stringify(payload, null, 2)+'\n');

@@ -29,8 +29,9 @@ function assertRedirect(rule){
  for(const token of rule.target.match(/:[A-Za-z]\w*/g)||[])if(!names.includes(token.slice(1)))throw Error('Unbound delivery target capture');
  if(rule.target.includes('*')||rule.target.replace(/:page|:slug|:splat/g,'').includes(':'))throw Error('Unsupported delivery target');
 }
-export function validateManifest(manifest){
- if(!exactKeys(manifest,['schema','canonicalOrigin','publicationOrigin','headersSHA256','files','routing'])||manifest.schema!==1||manifest.canonicalOrigin!==ORIGIN||manifest.publicationOrigin!=='https://stefanzhang.cn'||!/^[a-f0-9]{64}$/.test(manifest.headersSHA256))throw Error('Invalid delivery manifest identity');
+export function validateManifest(manifest,expectedOrigin='https://stefanzhang.cn'){
+ if(![ORIGIN,'https://stefanzhang.cn'].includes(expectedOrigin))throw Error('Invalid delivery origin');
+ if(!exactKeys(manifest,['schema','canonicalOrigin','publicationOrigin','headersSHA256','files','routing'])||manifest.schema!==1||manifest.canonicalOrigin!==ORIGIN||manifest.publicationOrigin!==expectedOrigin||!/^[a-f0-9]{64}$/.test(manifest.headersSHA256))throw Error('Invalid delivery manifest identity');
  if(!manifest.files||typeof manifest.files!=='object'||Array.isArray(manifest.files))throw Error('Invalid delivery files');
  const entries=Object.entries(manifest.files);if(!entries.length||entries.length>LIMITS.files)throw Error('Delivery file count limit');
  let total=0;const routes=new Set();
