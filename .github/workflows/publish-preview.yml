@@ -1,19 +1,24 @@
 name: publish-sealed-preview
-run-name: Preview then update public .cn - build ${{ inputs.build_run_id || 'latest main' }}
+run-name: Preview then update public .cn - build ${{ inputs.build_run_id }}
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Public delivery target (stefanzhang.cn). Use COM preview mode for preview only.
+        type: string
+        required: true
       build_run_id:
-        description: Successful main build run ID, or latest
-        default: latest
+        description: Explicit main build run ID. Success automatically hands off to public .cn
         required: true
       artifact_hash:
-        description: Optional exact artifact SHA256 from source CI
-        required: false
+        description: Exact sealed SHA-256 from source CI for public .cn delivery
+        required: true
       retry:
         description: Retry a previously requested build after checking its logs
         type: boolean
         default: false
+env:
+  PUBLICATION_TARGET: ${{ inputs.target }}
 permissions:
   contents: read
 concurrency:
@@ -21,7 +26,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inspect:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      inputs.target == 'stefanzhang.cn' &&
+      github.repository == 'StefanZhang/blog-publisher' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '10293941' && github.actor == 'StefanZhang' && github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -31,6 +39,7 @@ jobs:
     outputs:
       eligible: ${{ steps.inspect.outputs.eligible }}
       build_run_id: ${{ steps.inspect.outputs.build_run_id }}
+      build_attempt: ${{ steps.inspect.outputs.build_attempt }}
       source_commit: ${{ steps.inspect.outputs.source_commit }}
       artifact_hash: ${{ steps.inspect.outputs.artifact_hash }}
       ledger_id: ${{ steps.inspect.outputs.ledger_id }}
@@ -46,17 +55,19 @@ jobs:
         env:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-          BUILD_RUN_ID: ${{ inputs.build_run_id || 'latest' }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
           EXPECTED_HASH: ${{ inputs.artifact_hash }}
           RETRY: ${{ inputs.retry }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   publish:
     needs: inspect
-    if: needs.inspect.outputs.eligible == 'true'
+    if: >-
+      inputs.target == 'stefanzhang.cn' && needs.inspect.outputs.eligible == 'true' &&
+      github.actor_id == '10293941' && github.actor == 'StefanZhang' && github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment:
-      name: preview
+      name: content-auto
       url: https://release-preview.stefanzhang-com.pages.dev
     permissions:
       contents: read
@@ -69,12 +80,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - name: Recheck approved artifact and current main
+      - name: Recheck inspected artifact and current main
         run: node scripts/controller.mjs stage
         env:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
       - name: Publish exact sealed bytes to preview only
@@ -120,6 +132,8 @@ jobs:
         run: node scripts/cn-handoff.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           SOURCE_RUN: ${{ needs.inspect.outputs.build_run_id }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}

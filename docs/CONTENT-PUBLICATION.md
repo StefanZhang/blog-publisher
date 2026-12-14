@@ -1,6 +1,6 @@
 # 一次合并，自动发布两站
 
-内容、样式和允许范围内的前端交互使用所有者授权的本地合并入口，无需另点环境审批。其它代码、配置、服务保留维护发布及环境审批。
+内容、样式和允许范围内的前端交互使用所有者授权的本地合并入口，无需另点环境审批。其它代码和配置按 [维护发布](PRODUCTION.md) 指定已审阅版本，网站预览自动执行。独立服务和凭据维护仍按原有环境审批。
 
 ## 发布容量
 
@@ -16,7 +16,7 @@
 6. 上传原 `.com` 封存包到 Pages main，逐文件检查；通过后把 `.cn` 固定预览、manifest、来源和 hash 交给香港接收器。接收器等待整个发布 run 成功，匿名取回并验证文件，原子切换站点目录。无 SSH 发布密钥。
 7. 独立的 `CN installation identity` 工作流等待香港安装身份，再逐文件检查两站、历史/query URL 和互动服务；查看 `dual-online-<run>` 回执 `passed=true` 才表示本次两目标验收成功。
 
-自动流程不会向 GitHub “代点批准”。它使用单独的 `content-auto` Environment：仅受保护 main，禁止管理员 bypass，无 required reviewer。原 `preview` / `production` 人工审批环境保持原样。本地合并入口与手动合并共用同一套发布资格校验。
+自动流程不会向 GitHub “代点批准”。它使用单独的 `content-auto` Environment：仅受保护 main，禁止管理员 bypass，无 required reviewer。网站维护预览也使用这一自动环境，但要求指定账号、精确构建和本仓库已审阅的基线。原 `preview` 用于独立服务与凭据维护，`production` 用于 `.com` 维护提升，二者保留人工保护。本地合并入口与手动合并共用同一套发布资格校验。
 
 ## 当前接入状态与边界
 
@@ -57,7 +57,7 @@
 gh workflow run publish-content.yml -R StefanZhang/blog-publisher --ref main -f retry=true
 ```
 
-只重试当前 main，重新下载原封存包并重新验收，不重建。新 main 到来时拒绝旧提升；多个内容合并可合并为最新 commit 一次发布。发布期间维护者不要同时合并代码基线/发布器升级，否则精确版本检查会停止。代码维护继续使用原人工审批 `publish-production.yml` / `publish-preview.yml` / `deploy-likes.yml`。
+只重试当前 main，重新下载原封存包并重新验收，不重建。新 main 到来时拒绝旧提升；多个内容合并可合并为最新 commit 一次发布。发布期间维护者不要同时合并代码基线/发布器升级，否则精确版本检查会停止。网站维护使用 `publish-production.yml` 和 `publish-preview.yml`，预览自动。独立 Worker 的 `deploy-likes.yml` 保持人工审批。
 
 关闭自动化：通过 reviewed PR 把 enabled 设为 false（紧急停止可由维护者先禁用 workflow，随后记录）；不会改已上线站点。恢复节点旧 unit 使用升级备份和精确 CAS，经维护授权执行，不改网站内容指针。回退网站版本仍使用既有已封存、已验证版本的维护流程。
 

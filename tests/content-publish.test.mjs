@@ -20,10 +20,17 @@ test('auto credentials require exact current controller and main-only environmen
  for(const update of [{name:'preview'},{can_admins_bypass:true},{deployment_branch_policy:{protected_branches:false}},{protection_rules:[{type:'required_reviewers'}]}])assert.throws(()=>assertAutoEnvironment(branch,{...env,...update},commit));
  assert.throws(()=>assertAutoEnvironment(branch,env,'b'.repeat(40)));assert.throws(()=>assertAutoEnvironment({...branch,protected:false},env,commit));
 });
-test('content automation does not remove maintenance human approval or place secrets in source',async()=>{
- for(const file of ['publish-preview.yml','publish-production.yml','deploy-likes.yml']){
-  const s=await fs.readFile(new URL('../.github/workflows/'+file,import.meta.url),'utf8');assert.match(s,/environment:\s+(?:name:\s+)?preview/g);assert.doesNotMatch(s,/environment: content-auto/);
- }
+test('site automation keeps production, independent Worker and credential maintenance human-reviewed',async()=>{
+ const likes=await fs.readFile(new URL('../.github/workflows/deploy-likes.yml',import.meta.url),'utf8');
+ assert.match(likes,/environment:\s+name:\s+preview\s/);assert.doesNotMatch(likes,/content-auto/);
+ const com=await fs.readFile(new URL('../.github/workflows/publish-production.yml',import.meta.url),'utf8');
+ const promotion=com.split('\n  production:\n')[1].split('\n  verify-domain:\n')[0];
+ assert.match(promotion,/needs: \[inspect, preview\]/);
+ assert.match(promotion,/if: inputs\.mode == 'stage'\s*\n/);
+ assert.match(promotion,/environment:\s+name:\s+production\s/);
+ assert.doesNotMatch(promotion,/content-auto|name: preview/);
+ assert.ok(promotion.indexOf('production-preview-proof')>0 && promotion.indexOf('production-preview-proof')<promotion.indexOf('stage-production'));
+ assert.ok(promotion.indexOf('stage-production')<promotion.indexOf('pages deploy'));
  const bootstrap=await fs.readFile(new URL('../.github/workflows/bootstrap-content-secrets.yml',import.meta.url),'utf8');assert.match(bootstrap,/environment:\s+(?:name:\s+)?preview/g);assert.match(bootstrap,/path: .work\/content-secrets.encrypted.json/);assert.doesNotMatch(bootstrap,/contents: write|actions: write/);
  const auto=await fs.readFile(new URL('../.github/workflows/publish-content.yml',import.meta.url),'utf8');assert.match(auto,/environment: content-auto/);assert.match(auto,/group: blog-pages-preview/);assert.doesNotMatch(auto,/pull_request_target|contents: write/);
 });

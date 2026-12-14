@@ -5,17 +5,16 @@ on:
     inputs:
       mode:
         type: choice
-        options: [stage, verify-domain]
+        options: [stage, preview, verify-domain]
         default: stage
         required: true
-        description: Stage exact package to Pages main, or read-only verify the formal domain
+        description: Stage with production approval, preview only, or verify the live domain
       build_run_id:
-        default: latest
         required: true
         description: Successful current-main build-production run
       artifact_hash:
-        required: false
-        description: Optional expected sealed hash
+        required: true
+        description: Exact sealed SHA-256 from source CI
 permissions:
   contents: read
 concurrency:
@@ -23,7 +22,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inspect:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'StefanZhang/blog-publisher' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '10293941' && github.actor == 'StefanZhang' && github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -31,6 +32,7 @@ jobs:
       checks: read
     outputs:
       build_run_id: ${{ steps.inspect.outputs.build_run_id }}
+      build_attempt: ${{ steps.inspect.outputs.build_attempt }}
       source_commit: ${{ steps.inspect.outputs.source_commit }}
       artifact_hash: ${{ steps.inspect.outputs.artifact_hash }}
     steps:
@@ -49,11 +51,13 @@ jobs:
           EXPECTED_HASH: ${{ inputs.artifact_hash }}
   preview:
     needs: inspect
-    if: inputs.mode == 'stage'
+    if: >-
+      (inputs.mode == 'stage' || inputs.mode == 'preview') &&
+      github.actor_id == '10293941' && github.actor == 'StefanZhang' && github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
-      name: preview
+      name: content-auto
     permissions:
       contents: read
       actions: read
@@ -65,12 +69,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
-      - name: Recheck approved source and target
+      - name: Recheck inspected source and target before automatic preview
         run: node scripts/production.mjs stage-preview
         env:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
       - id: upload
@@ -89,6 +94,7 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
           DEPLOYMENT_URL: ${{ steps.upload.outputs.deployment-url }}
@@ -127,6 +133,7 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
       - id: upload
@@ -142,6 +149,7 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
           DEPLOYMENT_URL: ${{ steps.upload.outputs.deployment-url }}
@@ -181,6 +189,7 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ needs.inspect.outputs.build_run_id }}
+          EXPECTED_ATTEMPT: ${{ needs.inspect.outputs.build_attempt }}
           EXPECTED_COMMIT: ${{ needs.inspect.outputs.source_commit }}
           EXPECTED_HASH: ${{ needs.inspect.outputs.artifact_hash }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
