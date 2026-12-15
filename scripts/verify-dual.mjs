@@ -5,6 +5,7 @@ import {trustedHandoff,handoffReader} from './verify-cn.mjs';
 import {assertRun} from './policy.mjs';
 import {assertPair,assertRemoteCoverage} from './content-policy.mjs';
 import {execute} from './likes-deploy.mjs';
+import {forTargets,verifySite} from './lib/independent-targets.mjs';
 import {readCommentPageKeys,verifyServices} from './services.mjs';
 import {atomicJson} from './release/files.mjs';
 import {verifiedDelivery} from './lib/verified-delivery.mjs';
@@ -27,7 +28,8 @@ async function main(){
     }
     const evidence=onlineEvidence(run,trusted,paired);
     const packages={},sourceRuns={};
-    for(const target of evidence.comRun?['cn','com']:['cn']) {
+    const targets=evidence.comRun?['cn','com']:['cn'];
+    await forTargets(targets,async target=>{
       if(!/^\d+$/.test(evidence[target+'Run']||'')||!/^[a-f0-9]{64}$/.test(evidence[target+'Hash']||''))throw Error('Invalid paired source identity');
       const sourceRun=await stages[target].api('actions/runs/'+evidence[target+'Run']);
       assertRun(sourceRun,evidence.sourceCommit,policies[target]);
@@ -35,10 +37,10 @@ async function main(){
       if(evidence[target+'Attempt'] && String(sourceRun.run_attempt)!==evidence[target+'Attempt'])throw Error('Source attempt changed since publication');
       packages[target]=await stages[target].download(sourceRun);
       if(packages[target].record.artifactHash!==evidence[target+'Hash'])throw Error('Online package identity changed');
-    }
+    });
     if(packages.com)assertPair(packages.cn.record,packages.com.record);
     else if(packages.cn.record.config.publicationOrigin!=='https://stefanzhang.cn')throw Error('Maintenance package is not CN');
-    for(const target of evidence.comRun?['com','cn']:['cn']) {
+    await forTargets(targets,async target=>{
       const base=target==='cn'?'https://stefanzhang.cn':evidence.comBase;
       const full=target==='cn'||base==='https://stefanzhang.com';
       // CN checks every file and legacy route over the real overseas path. The
@@ -48,7 +50,7 @@ async function main(){
       result.targetAttempts??={};
       result.targetAttempts[target]={startedAt:new Date(started).toISOString(),timeoutMs:timeout};
       try {
-        execute(process.execPath,['scripts/release/verify.mjs',packages[target].release,'--base',base,...(full?['--full']:[])],{timeout});
+        await verifySite(packages[target].release,base,full,timeout);
       } finally {
         result.targetAttempts[target].durationMs=Date.now()-started;
         // Preserve the verifier's metadata even on nonzero exit; never expose
@@ -61,7 +63,7 @@ async function main(){
       const legacy=await count('legacy-urls.json')+(base===packages[target].record.config.publicationOrigin?await count('query-urls.json'):0);
       if (full) result.targets[target]=verifiedDelivery(proof,packages[target].record,sourceRuns[target],legacy);
       else assertRemoteCoverage(proof,packages[target].record,base,legacy);
-    }
+    });
     const record=packages.cn.record;
     const services=await verifyServices({record,policy:policies.cn,env:{...env,SOURCE_RUN:evidence.cnRun},pageKeys:await readCommentPageKeys(packages.cn.release,record)});
     if(!services.passed)throw Error('Online independent services failed');
