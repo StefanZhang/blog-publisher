@@ -15,17 +15,36 @@ const paired=process.argv.indexOf('--paired');
 const alias=paired<0?null:pagesPair(target,process.argv[paired+1],record.config,{local,full});
 if(full&&record.migrationGaps.length)throw new Error('Full release blocked by migration gaps: '+record.migrationGaps.join('; '));
 const legacy=JSON.parse(await fs.readFile(path.join(release,'legacy-urls.json'),'utf8'));
+// Never upload a child process's stderr, response bodies or arbitrary URLs.
+const progress={};
+const started=performance.now();
+async function pagesStep(phase,check){
+ try{return await check();}
+ catch(error){
+  const message=typeof error?.message==='string'?error.message:'';
+  const status=/, HTTP ([1-5]\d{2})$/.exec(message)?.[1];
+  const reason=error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout':
+   status?'http':message.startsWith('Attachment routes did not stabilize')?'pending':
+   message.startsWith('Attachment readiness target mismatch')?'target':
+   message.startsWith('Pages alias manifest')?'manifest':message==='fetch failed'?'network':'other';
+  await atomicJson(path.join(release,'pages-preflight-failure.json'),{
+   schema:1,phase,reason,status:status?Number(status):null,...progress,
+   elapsedMs:Math.round(performance.now()-started),fixed:target.base.origin
+  });
+  throw error;
+ }
+}
 let readiness;
 if(target.kind==='pages'&&/^[a-f0-9]{8,32}\./.test(target.base.hostname)){
  const routes=JSON.parse(await fs.readFile(path.join(release,'site/_routes.json'),'utf8'));
- readiness=await waitForAttachmentRoutes(target.base,routes,legacy);
+ readiness=await pagesStep('attachments',()=>waitForAttachmentRoutes(target.base,routes,legacy,{progress}));
 }
 if(alias){
  // The two readers share only immutable inputs. Never publish a second site to
  // the preview branch until both readers have drained and the alias still matches.
- await checkAliasManifest(alias,record);
+ await pagesStep('alias-before',()=>checkAliasManifest(alias,record));
  await forTargets([target,alias],origin=>verifyOrigin(origin,origin===target?'fixed':'static',origin===target?readiness:undefined));
- await checkAliasManifest(alias,record);
+ await pagesStep('alias-after',()=>checkAliasManifest(alias,record));
  if((await checkSeal(release)).artifactHash!==record.artifactHash)throw Error('Seal changed during paired acceptance');
 }else{
  await verifyOrigin(target,local?'local':full?'full':'static',readiness);

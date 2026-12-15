@@ -22,7 +22,7 @@ export async function checkAliasManifest(alias,record,request=fetch){
   });
   if(response.status!==200||!response.body){
     await response.body?.cancel();
-    throw Error('Pages alias manifest unavailable');
+    throw Error('Pages alias manifest unavailable, HTTP '+response.status);
   }
   const hash=createHash('sha256');
   let size=0;

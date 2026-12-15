@@ -119,9 +119,11 @@ jobs:
         with:
           name: dual-http-diagnostics
           path: |
+            .work/cn/release/pages-preflight-failure.json
             .work/cn/release/verified-fixed.json
             .work/cn/release/verified-static.json
             .work/cn/release/verified-full.json
+            .work/com/release/pages-preflight-failure.json
             .work/com/release/verified-fixed.json
             .work/com/release/verified-static.json
             .work/com/release/verified-full.json
