@@ -1,3 +1,5 @@
+import {forTargets} from '../lib/independent-targets.mjs';
+import {checkAliasManifest,pagesPair} from '../lib/pages-pair.mjs';
 import {waitForAttachmentRoutes} from '../lib/pages-readiness.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';
 import {atomicJson,checkSeal,digest} from './files.mjs';
@@ -5,19 +7,34 @@ import {hasLocalImagePolicy} from '../lib/image-refs.mjs';
 import {verificationTarget,verifyTargetHealth} from './target-policy.mjs';
 import {resourceTimeoutMs,forEachConcurrent} from '../lib/verification-runtime.mjs';
 const release=path.resolve(process.argv[2]||'');const baseIndex=process.argv.indexOf('--base');
-if(!process.argv[2]||baseIndex<0)throw new Error('Usage: npm run release:verify -- <release-directory> --base <https-origin> [--full] [--local]');
+if(!process.argv[2]||baseIndex<0)throw new Error('Usage: npm run release:verify -- <release-directory> --base <https-origin> [--full] [--local] [--paired <pages-alias>]');
 const full=process.argv.includes('--full'),local=process.argv.includes('--local');
 const record=await checkSeal(release);
 const target=verificationTarget(process.argv[baseIndex+1],record.config,{local});
-const {base}=target;
+const paired=process.argv.indexOf('--paired');
+const alias=paired<0?null:pagesPair(target,process.argv[paired+1],record.config,{local,full});
 if(full&&record.migrationGaps.length)throw new Error('Full release blocked by migration gaps: '+record.migrationGaps.join('; '));
-const failures=[];let checked=0;
-const cases=JSON.parse(await fs.readFile(path.join(release,'legacy-urls.json'),'utf8'));
+const legacy=JSON.parse(await fs.readFile(path.join(release,'legacy-urls.json'),'utf8'));
 let readiness;
-if(target.kind==='pages'&&/^[a-f0-9]{8,32}\./.test(base.hostname)){
+if(target.kind==='pages'&&/^[a-f0-9]{8,32}\./.test(target.base.hostname)){
  const routes=JSON.parse(await fs.readFile(path.join(release,'site/_routes.json'),'utf8'));
- readiness=await waitForAttachmentRoutes(base,routes,cases);
+ readiness=await waitForAttachmentRoutes(target.base,routes,legacy);
 }
+if(alias){
+ // The two readers share only immutable inputs. Never publish a second site to
+ // the preview branch until both readers have drained and the alias still matches.
+ await checkAliasManifest(alias,record);
+ await forTargets([target,alias],origin=>verifyOrigin(origin,origin===target?'fixed':'static',origin===target?readiness:undefined));
+ await checkAliasManifest(alias,record);
+ if((await checkSeal(release)).artifactHash!==record.artifactHash)throw Error('Seal changed during paired acceptance');
+}else{
+ await verifyOrigin(target,local?'local':full?'full':'static',readiness);
+}
+
+async function verifyOrigin(target,label,readiness){
+const {base}=target;
+const cases=legacy.slice(),failures=[];let checked=0;
+const scanStartedAt=new Date().toISOString();
 const started=performance.now(),slowResources=[];
 const urls=Object.entries(record.files).filter(([name])=>!['_headers','_redirects','_worker.js','_routes.json'].includes(name));
 const encodePath=name=>name.split('/').map(encodeURIComponent).join('/');
@@ -80,8 +97,9 @@ if(full){
   await r.body?.cancel();services.push('artalk-assets');
  }catch(error){failures.push({url:record.config.artalkServer,error:error.message});}
 }
-const receipt={schema:1,kind:local?'local':'remote',scope:full?'full':'static',releaseHash:record.artifactHash,base:base.origin,verifiedAt:new Date().toISOString(),filesChecked:checked,legacyUrlsChecked:cases.length,timing:{readiness,resourcesMs,legacyMs,slowResources},services,failures,passed:!failures.length};
-const file=path.join(release,local?'verified-local.json':full?'verified-full.json':'verified-static.json');await atomicJson(file,receipt);
-console.log('files',checked,'legacy URLs',cases.length,'failures',failures.length,'scope',receipt.scope,'kind',receipt.kind);
+const receipt={schema:1,kind:local?'local':'remote',scope:full?'full':'static',releaseHash:record.artifactHash,base:base.origin,verifiedAt:new Date().toISOString(),filesChecked:checked,legacyUrlsChecked:cases.length,timing:{readiness,scanStartedAt,resourcesMs,legacyMs,slowResources},services,failures,passed:!failures.length};
+const file=path.join(release,'verified-'+label+'.json');await atomicJson(file,receipt);
+console.log(label,'files',checked,'legacy URLs',cases.length,'failures',failures.length,'scope',receipt.scope,'kind',receipt.kind);
 for(const f of failures.slice(0,20))console.error(f.url,f.error);
 if(failures.length)process.exitCode=1;
+}
