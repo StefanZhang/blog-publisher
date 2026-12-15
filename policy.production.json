@@ -40,9 +40,9 @@
     "scripts/release/content-approval.mjs": "acc6ea8aa382dff1ac9bbb395085e7ed136cc2f004a526abd6fee4b05a872a24",
     "package.json": "ae9f6aab13065b3c768ad0ed81e9671f9aeedbe1b4e03c6a8c6273721775ef15",
     "scripts/check-image-identities.mjs": "579a6fec138b0a43d42850b97cf479ad42b90d3b3f1876de83fdd01c06e9257d",
-    "scripts/check-image-fidelity.mjs": "9f2244f13993edd7fcd16728004d0638631fa1809135cab6c6cee33452bb97e8",
+    "scripts/check-image-fidelity.mjs": "d4d2edb25ca395a468d0d2de71a00036a99ede67b7d8c74f4c42622d904d6be0",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
-    ".github/actions/check-sealed-site/action.yml": "275bee04359d29620d958c7e5d86f1675a304e40b0d52ef74a8681a424b78ee8",
+    ".github/actions/check-sealed-site/action.yml": "7e23844e31564ed3ec9d6a4e125e654a2b966e730c5c97fe172e6e6aacc50f0d",
     "scripts/release/merge-content.mjs": "ca5d4a2c7b2e48ad9818725e0d3136ad9ec3361e25ae3487c9c05630c0f9b29a",
     "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328",
     "scripts/release/frontend-policy.mjs": "b13f3da0b0d1195af8ca4240d4b504275cf8a3ecafda057b97cf108773ca25ed",
@@ -57,8 +57,8 @@
     "scripts/lib/content-ids.mjs": "e0b4ac2d28cc90413d9097a96a4bb93f60429ea12848539dc126068ee7a485c9",
     "scripts/lib/authoring.mjs": "7cd6a4e399e31c762ff1c46188351b3e10c397c7b99585c96fe7c28855e49017",
     "scripts/lib/passage-review.mjs": "1a9c7391807728ae4ff69e437c0669c08f344046d9644fbace23698b4c9a3ee3",
-    "scripts/release/asset-window.mjs": "7ac1aa527bb57d9507e6d8aa8bfd033041e209a1abfc58e517daffabee1eb9a7",
-    "scripts/release/pin-assets.mjs": "9f410dd16b810e626926247d70d52edef131be1b4b3c82d7d0982532c13be584",
+    "scripts/release/asset-window.mjs": "41c501aae8fa804eb39df72018a02cb30668ce49e1d153d4ffbe48e709f9e2ee",
+    "scripts/release/pin-assets.mjs": "354e848c13d25d7a61f5e331e3c3e744802f300b469bd8c441d7f862e164adcc",
     "migration/astro-window/seed.json": "aee0343a835b7a232a7bec95ccf38371c89fc9bb10ac7f0880bc419d58453f7d",
     "scripts/release/image-reuse.mjs": "b3aca1750430add8e7992b6b6dd5aef46779f2a32016c744ecb7ae56447ecc4e",
     "scripts/release/pin-images.mjs": "2a7578477585511651c1f91d9cc00a9513a1861320ad792b7d590d30f9219a66",
@@ -66,6 +66,10 @@
     "scripts/release/files.mjs": "9372573e513448e45672ce09532f1e53433b0013f57df0f3e75f1bbff39cb6a7",
     "scripts/qa/reading-navigation.mjs": "5be062040d9be773f0ef98c23a8e88d11d5f48e2de2ea78a8ced8b6cfeb8909a",
     "scripts/release/check-built-site.mjs": "adecdb1bd19ce6a719726150e3a3ce4791cce62b0a516461c902494088b12402",
-    "scripts/release/assess-publication.mjs": "e2f09d4e5ad1f7cbe8167aa78cef55b909a8c4356e342250f6ef1987f0abea68"
+    "scripts/release/assess-publication.mjs": "e2f09d4e5ad1f7cbe8167aa78cef55b909a8c4356e342250f6ef1987f0abea68",
+    "scripts/release/feed-clock.mjs": "27a534ea58615daa7beb1eb363023eb70d4f1ee0879d1c24105683a39600f31b",
+    "scripts/check-migration.mjs": "46790b4b8c845a7651314a179f887991e8422e1ee7175416530b38f80f78be10",
+    "scripts/check-redirects.mjs": "f75239b0a1de93fcd2730ab7fe39e9e9e1c121d4966fe7f16ec33e815b1623f2",
+    "scripts/lib/delivery-manifest.mjs": "6b606c8da53a938a5266d058fc2dbff3af2e85f444d81d9724985b4394c0634e"
   }
 }
