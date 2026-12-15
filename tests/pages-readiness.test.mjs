@@ -22,6 +22,29 @@ test('check the full attachment subset twice in a row, never follow a redirect',
   assert.deepEqual(calls,Array(4).fill(['/105/logo','/jpeg%e5%9b%be/']).flat());
 });
 
+test('delayed propagation can settle without increasing the pass count or retrying a failed check',async()=>{
+  const times=[],progress={};
+  let time=0;
+  const check=await waitForAttachmentRoutes(base,routes,[cases[0]],{...opts,progress,
+    pause:async(ms,_,{signal})=>{assert.ok(signal instanceof AbortSignal);time+=ms;},
+    request:async()=>{
+      times.push(time);
+      if(time<60000)return new Response(null,{status:404});
+      return new Response(null,{status:301,headers:{location:cases[0].target}});
+    }});
+  assert.deepEqual(times,[0,10000,30000,50000,70000,90000]);
+  assert.deepEqual(check.pendingByPass,[1,1,1,1,0,0]);
+  assert.deepEqual(progress,{paths:1,pendingByPass:[1,1,1,1,0,0]});
+  const delays=[];
+  await waitForAttachmentRoutes(base,routes,[cases[0]],{...opts,pause:async ms=>delays.push(ms),
+    request:async()=>new Response(null,{status:301,headers:{location:cases[0].target}})});
+  assert.deepEqual(delays,[20000]);
+  const late={};let calls=0;
+  await assert.rejects(waitForAttachmentRoutes(base,routes,[cases[0]],{...opts,progress:late,
+    request:async()=>++calls<6?new Response(null,{status:404}):new Response(null,{status:301,headers:{location:cases[0].target}})}),
+    /did not stabilize/);
+  assert.deepEqual(late.pendingByPass,[1,1,1,1,1,0]);
+});
 test('persistent 404, wrong target, incorrect status and network errors block the full run',async()=>{
   for(const [status,location]of [[404,'/'],[500,'/'],[301,'https://elsewhere.invalid/'],[301,'/wrong'],[200,'/'],[302,cases[0].target]]){
     let calls=0;
