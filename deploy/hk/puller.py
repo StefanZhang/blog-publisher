@@ -51,7 +51,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
 class Fetcher:
-    def __init__(self):self.opener=urllib.request.build_opener(NoRedirect())
+    def __init__(self):
+        self.opener=urllib.request.build_opener(NoRedirect())
+        self.resume_at=0
+
+    def rate_window(self,headers,limited=False):
+        # Save only a time, never the response body or headers. These requests
+        # share the node's anonymous budget with maintenance tools.
+        now=int(time.time())
+        remaining=headers.get('X-RateLimit-Remaining','')
+        reset=headers.get('X-RateLimit-Reset','')
+        retry=headers.get('Retry-After','')
+        if retry.isdecimal():self.resume_at=max(self.resume_at,now+int(retry)+1)
+        if remaining.isdecimal() and int(remaining)<=6:
+            reset_at=int(reset) if reset.isdecimal() else 0
+            self.resume_at=max(self.resume_at,reset_at+1 if reset_at>now else now+300)
+        if limited and not self.resume_at:self.resume_at=now+300
+
     @staticmethod
     def allowed(url):
         u=urlsplit(url)
@@ -64,7 +80,15 @@ class Fetcher:
         req=urllib.request.Request(url,headers={'User-Agent':'StefanBlog-CN-Puller/1','Accept':'application/vnd.github+json' if url.startswith(API+'/') else '*/*','Accept-Encoding':'identity'})
         return self.opener.open(req,timeout=45)
     def get(self,url,limit):
-        with self.response(url) as r:
+        github=url.startswith(API+'/')
+        if github and self.resume_at>time.time():raise RuntimeError('GitHub rate reserve reached; waiting for reset')
+        try:response=self.response(url)
+        except urllib.error.HTTPError as error:
+            if github and error.code in (403,429):self.rate_window(error.headers,limited=True)
+            error.close()
+            raise
+        with response as r:
+            if github:self.rate_window(r.headers)
             if r.status!=200:raise ValueError('Unexpected HTTP '+str(r.status))
             data=r.read(limit+1)
             if len(data)>limit:raise ValueError('Response size limit')
@@ -100,7 +124,7 @@ def trusted_bot(record):
     # app=null in observed API responses. A supplied different app is rejected.
     return creator.get('login')=='github-actions[bot]' and creator.get('id')==41898282 and creator.get('type')=='Bot' and (app is None or app.get('slug')=='github-actions')
 
-def discover(fetcher):
+def latest_receipt(fetcher):
     deployments=json_data(fetcher.get(API+'/deployments?environment=cn-pilot&per_page=1',1024*1024))
     if not isinstance(deployments,list) or len(deployments)>1:raise ValueError('Invalid deployment listing')
     if not deployments:return None
@@ -109,13 +133,17 @@ def discover(fetcher):
     payload=d.get('payload');payload=json_data(payload) if isinstance(payload,str) else payload
     validate_payload(payload)
     if d.get('sha')!=payload['controllerCommit'] or d.get('ref')!=payload['controllerCommit']:raise ValueError('Deployment/controller commit mismatch')
-    statuses=json_data(fetcher.get(API+'/deployments/'+str(d['id'])+'/statuses?per_page=1',1024*1024))
-    if not isinstance(statuses,list) or not statuses or statuses[0].get('state')!='success':return None
+    return {'deploymentId':d['id'],'payload':payload}
+
+def confirmed(fetcher,receipt):
+    payload=receipt['payload']
+    statuses=json_data(fetcher.get(API+'/deployments/'+str(receipt['deploymentId'])+'/statuses?per_page=1',1024*1024))
+    if not isinstance(statuses,list) or not statuses or statuses[0].get('state')!='success':return False
     if not trusted_bot(statuses[0]):raise ValueError('Untrusted success status creator')
     run=json_data(fetcher.get(API+'/actions/runs/'+payload['controllerRun'],1024*1024))
-    if run.get('status')!='completed':return None
+    if run.get('status')!='completed':return False
     if run.get('conclusion')!='success' or str(run.get('id'))!=payload['controllerRun'] or run.get('run_attempt')!=payload['controllerAttempt'] or run.get('head_branch')!='main' or run.get('head_sha')!=payload['controllerCommit'] or run.get('path','').split('@')[0] not in WORKFLOWS or run.get('head_repository',{}).get('full_name')!=REPO or run.get('event') not in ['workflow_dispatch','schedule']:raise ValueError('Controller run failed identity/success policy')
-    return {'deploymentId':d['id'],'payload':payload}
+    return True
 
 def sync_directory(directory):
     fd=os.open(directory,os.O_RDONLY)
@@ -276,6 +304,49 @@ def check_disk_budget(releases,stage=None):
         print(f'WARNING: HK release storage low: projected {projected}%, remaining budget {headroom-needed} bytes, available inodes {fs.f_favail-inodes}; review retained versions',file=sys.stderr)
 
 
+def duplicate_digest(installed,receipt):
+    return sha(json.dumps([installed,receipt],sort_keys=True,separators=(',',':')).encode())
+
+def already_installed(base,receipt):
+    """Only an idle shortcut. Never stage or change a file based on this check."""
+    target=active_target(base)
+    try:
+        installed=json_data(regular_file(target,'receipt.json').read_bytes())
+        success=json_data(regular_file(base,'last-success.json').read_bytes())
+    except FileNotFoundError:
+        return False  # legacy wrapper or interrupted activation
+    p=receipt['payload']
+    if not isinstance(success,dict) or not integer(success.get('deploymentId')):raise ValueError('Invalid last success identity')
+    if success['deploymentId']>receipt['deploymentId']:raise ValueError('Refusing older deployment than last success')
+    if not isinstance(installed,dict) or target.name!='cn-'+p['artifactHash']:return False
+    if installed!=receipt:
+        # A verified duplicate handoff must not rewrite the original activation
+        # time or the release's immutable receipt. Bind its no-op to both IDs.
+        if success.get('duplicate')!=duplicate_digest(installed,receipt):return False
+    return (success['deploymentId']==installed.get('deploymentId') and success.get('directory')==str(target)
+            and success.get('artifactHash')==p['artifactHash'] and success.get('controllerRun')==installed.get('payload',{}).get('controllerRun')
+            and type(success.get('activatedAt')) in (float,int) and matches(target,'site/'+MANIFEST_PATH,p['manifest']))
+
+def handoff(base,fetcher,previous):
+    wait=base/'.github-wait.json'
+    if wait.exists() or wait.is_symlink():
+        until=json_data(regular_file(base,wait.name).read_bytes())
+        if not integer(until):raise ValueError('Invalid GitHub wait state')
+        if until>time.time():raise RuntimeError('GitHub rate reserve; retry after '+str(until))
+        wait.unlink()
+    try:
+        receipt=latest_receipt(fetcher)
+        if receipt is None:return None,{'status':'waiting'}
+        if previous and previous['deploymentId']==receipt['deploymentId'] and time.time()<previous['retryAfter']:
+            raise RuntimeError('Deployment '+str(receipt['deploymentId'])+' remains failed; retry after '+str(int(previous['retryAfter']))+': '+previous['error'])
+        if already_installed(base,receipt) and not previous:
+            return None,{'status':'unchanged','artifactHash':receipt['payload']['artifactHash']}
+        if not confirmed(fetcher,receipt):return None,{'status':'waiting'}
+        return receipt,None
+    finally:
+        until=getattr(fetcher,'resume_at',0)
+        if until>time.time():atomic_json(wait,until)
+
 def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck):
     fetcher=fetcher or Fetcher();base=Path(base)
     if base.is_symlink() or not base.is_dir():raise ValueError('Maintainer must initialize fixed site directory')
@@ -286,11 +357,9 @@ def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck):
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return {'status':'locked'}
         recover_interrupted(base,command)
-        receipt=discover(fetcher)
-        if receipt is None:return {'status':'waiting'}
         previous=failure_state(base)
-        if previous and previous['deploymentId']==receipt['deploymentId'] and time.time()<previous['retryAfter']:
-            raise RuntimeError('Deployment '+str(receipt['deploymentId'])+' remains failed; retry after '+str(int(previous['retryAfter']))+': '+previous['error'])
+        receipt,idle=handoff(base,fetcher,previous)
+        if idle is not None:return idle
         try:
             result=install_receipt(base,fetcher,receipt,command,verify)
             clear_failure(base)
@@ -306,6 +375,12 @@ def install_receipt(base,fetcher,receipt,command,verify):
     try:old_receipt=json_data(regular_file(old,'receipt.json').read_bytes())
     except (OSError,ValueError):pass
     if old_receipt and old_receipt.get('payload',{}).get('artifactHash')==p['artifactHash'] and old_receipt.get('payload',{}).get('manifest')==p['manifest']:
+        if old.name!='cn-'+p['artifactHash'] or not matches(old,'site/'+MANIFEST_PATH,p['manifest']):
+            raise ValueError('Installed manifest or directory differs from active receipt')
+        if old_receipt!=receipt and (base/'last-success.json').exists():
+            success=json_data(regular_file(base,'last-success.json').read_bytes())
+            if success.get('deploymentId')==old_receipt.get('deploymentId') and success.get('directory')==str(old):
+                atomic_json(base/'last-success.json',{**success,'duplicate':duplicate_digest(old_receipt,receipt)})
         return {'status':'unchanged','artifactHash':p['artifactHash']}
     manifest_data=fetcher.get(p['deploymentURL'].rstrip('/')+'/'+MANIFEST_PATH,p['manifest']['bytes'])
     if len(manifest_data)!=p['manifest']['bytes'] or sha(manifest_data)!=p['manifest']['sha256']:raise ValueError('Manifest receipt SHA/bytes mismatch')

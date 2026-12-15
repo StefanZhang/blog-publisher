@@ -20,10 +20,11 @@ class MemoryFetcher:
         self.deployment={'id':100,'environment':'cn-pilot','sha':'c'*40,'ref':'c'*40,'creator':bot,'performed_via_github_app':None,'payload':self.payload}
         self.statuses=[{'state':'success','creator':bot,'performed_via_github_app':None}]
         self.run={'id':456,'run_attempt':1,'status':'completed','conclusion':'success','head_branch':'main','head_sha':'c'*40,'path':puller.WORKFLOW,'head_repository':{'full_name':puller.REPO},'event':'workflow_dispatch'}
-        self.downloads=[];self.corrupt=False
+        self.downloads=[];self.corrupt=False;self.api_calls=[]
     def refresh(self):
         self.data=json.dumps(self.manifest,ensure_ascii=False).encode();self.payload['manifest']={'path':'/_delivery/manifest.json','bytes':len(self.data),'sha256':puller.sha(self.data)}
     def get(self,url,limit):
+        if url.startswith(puller.API+'/'):self.api_calls.append(url)
         if '/deployments?' in url:data=json.dumps([self.deployment]).encode()
         elif '/statuses?' in url:data=json.dumps(self.statuses).encode()
         elif '/actions/runs/' in url:data=json.dumps(self.run).encode()
@@ -55,6 +56,90 @@ class PullerTests(unittest.TestCase):
         active=(self.root/'active').resolve();self.assertEqual((active/'site/index.html').read_bytes(),self.f.bytes['index.html']);self.assertEqual((active/'site/_delivery/manifest.json').read_bytes(),self.f.data)
         config=(active/'nginx/server.conf').read_text();self.assertIn(str(active/'site'),config);self.assertNotIn('root '+str(self.root/'active'),config);self.assertIn('/var/lib/static-node-monitor/ok',config);self.assertNotIn('add_header X-Robots-Tag',config)
         self.assertEqual(self.run_pull()['status'],'unchanged');self.assertEqual(len(self.f.downloads),3);self.assertTrue(self.old.exists())
+    def test_idle_cost_and_new_release_always_recheck_success(self):
+        self.run_pull()
+        self.assertEqual(len(self.f.api_calls),3)
+        self.f.api_calls.clear()
+        for _ in range(36):self.assertEqual(self.run_pull()['status'],'unchanged')
+        self.assertEqual(len(self.f.api_calls),36)
+        self.assertTrue(all('/deployments?' in url for url in self.f.api_calls))
+        self.f.deployment['id']+=1
+        self.f.payload['artifactHash']='f'*64
+        self.f.run['status']='in_progress'
+        self.assertEqual(self.run_pull()['status'],'waiting')
+        self.assertEqual(len(self.f.api_calls),39)
+        self.assertEqual(self.commands,['test','reload'])
+        self.f.run['status']='completed'
+        self.assertEqual(self.run_pull()['status'],'deployed')
+        self.assertEqual(len(self.f.api_calls),42)
+        self.assertEqual(self.commands,['test','reload']*2)
+    def test_active_older_replay_and_new_run_reusing_identical_package(self):
+        self.run_pull()
+        first=(self.root/'active').resolve()
+        receipt=(first/'receipt.json').read_bytes()
+        activated=json.loads((self.root/'last-success.json').read_bytes())
+        self.f.deployment['id']-=1
+        with self.assertRaisesRegex(ValueError,'older deployment'):self.run_pull()
+        self.f.deployment['id']+=2
+        self.f.statuses[0]['state']='pending'
+        self.assertEqual(self.run_pull()['status'],'waiting')
+        self.f.statuses[0]['state']='success'
+        self.f.api_calls.clear()
+        self.assertEqual(self.run_pull()['status'],'unchanged')
+        self.assertEqual(len(self.f.api_calls),3)
+        self.assertEqual(self.run_pull()['status'],'unchanged')
+        self.assertEqual(len(self.f.api_calls),4)
+        self.assertEqual(self.commands,['test','reload'])
+        self.assertEqual(receipt,(first/'receipt.json').read_bytes())
+        state=json.loads((self.root/'last-success.json').read_bytes())
+        self.assertRegex(state.pop('duplicate'),'^[a-f0-9]{64}$')
+        self.assertEqual(activated,state)
+        self.f.payload['controllerAttempt']+=1
+        with self.assertRaisesRegex(ValueError,'identity'):self.run_pull()
+        self.assertEqual(len(self.f.api_calls),7)
+    def test_active_metadata_or_manifest_drift_never_uses_shortcut(self):
+        self.run_pull()
+        self.f.api_calls.clear()
+        path=self.root/'last-success.json'
+        state=json.loads(path.read_bytes())
+        puller.atomic_json(path,{**state,'controllerRun':'789'})
+        self.f.run['status']='in_progress'
+        self.assertEqual(self.run_pull()['status'],'waiting')
+        self.assertEqual(len(self.f.api_calls),3)
+        self.f.run['status']='completed';puller.atomic_json(path,state)
+        (self.root/'active/site/_delivery/manifest.json').write_bytes(b'drift')
+        with self.assertRaisesRegex(ValueError,'manifest or directory'):self.run_pull()
+        self.assertEqual(len(self.f.api_calls),6)
+        with self.assertRaisesRegex(RuntimeError,'remains failed'):self.run_pull()
+        self.assertEqual(len(self.f.api_calls),7)
+        self.assertEqual(self.commands,['test','reload'])
+    def test_shared_rate_reserve_survives_restart_and_blocks_mid_discovery(self):
+        from unittest.mock import MagicMock
+        fetcher=puller.Fetcher()
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.status=200;response.read.return_value=json.dumps([self.f.deployment]).encode()
+        response.headers={'X-RateLimit-Remaining':'6','X-RateLimit-Reset':'1700'}
+        with patch('puller.time.time',return_value=1000),patch.object(fetcher,'response',return_value=response) as request:
+            with self.assertRaisesRegex(RuntimeError,'rate reserve'):puller.pull_once(self.root,fetcher,self.commands.append)
+            self.assertEqual(request.call_count,1)
+        self.assertEqual(json.loads((self.root/'.github-wait.json').read_bytes()),1701)
+        with patch('puller.time.time',return_value=1699),self.assertRaisesRegex(RuntimeError,'rate reserve'):self.run_pull()
+        self.assertEqual(self.f.api_calls,[])
+        self.assertFalse(self.commands)
+        with patch('puller.time.time',return_value=1702):self.assertEqual(self.run_pull()['status'],'deployed')
+        self.assertFalse((self.root/'.github-wait.json').exists())
+    def test_http_rate_backoff_writes_only_deadline(self):
+        for code,headers,until in [(403,{},1300),(429,{'Retry-After':'310'},1311),
+                                   (403,{'Retry-After':'20','X-RateLimit-Remaining':'0','X-RateLimit-Reset':'2020'},2021)]:
+            fetcher=puller.Fetcher()
+            error=puller.urllib.error.HTTPError(puller.API,code,'private response',headers,None)
+            with patch('puller.time.time',return_value=1000),patch.object(fetcher,'response',side_effect=error):
+                with self.assertRaises(puller.urllib.error.HTTPError):puller.pull_once(self.root,fetcher,self.commands.append)
+            wait=self.root/'.github-wait.json'
+            self.assertEqual(wait.read_text(),str(until)+'\n')
+            wait.unlink()
+        self.assertFalse(self.commands)
     def test_estimates_allocated_blocks_directories_manifest_configs_and_receipt(self):
         files={'img/a.jpg':{'bytes':4097},'img/b.jpg':{'bytes':1}}
         # Five directories, two assets, manifest, two configs and receipt.

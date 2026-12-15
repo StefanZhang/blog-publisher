@@ -72,9 +72,25 @@ test('matching manifest cannot hide stale homepage, bad health/www or a later co
  const f=fixture();f.policy.controlHashes._headers='f'.repeat(64);const r=await f.audit();assert.equal(r.passed,false);assert.equal(r.failures[0].check,'manifest');
 });
 
+test('check every 15s for three minutes then fall back to 30s without changing the installation deadline',async()=>{
+ const f=fixture();f.staleForever=true;
+ let clock=0;const intervals=[];
+ const r=await verifyCN({controllerRun:'456',api:f.api,request:f.request,policy:f.policy,now:()=>clock,sleep:async ms=>{intervals.push(ms);clock+=ms;}});
+ assert.equal(r.passed,false);assert.equal(r.status,'timeout-unconfirmed');
+ assert.deepEqual(intervals,[...Array(12).fill(15000),...Array(24).fill(30000)]);
+ assert.equal(clock,900000);
+});
+
 test('workflow is read-only, main-only, independently triggered and retains only metadata receipt',async()=>{
  const workflow=await fs.readFile(new URL('../.github/workflows/verify-cn.yml',import.meta.url),'utf8');
  assert.match(workflow,/workflows: \[publish-sealed-preview, publish-content-dual\]/);assert.match(workflow,/types: \[completed\]/);assert.match(workflow,/timeout-minutes: 65\b/);
+ const check=workflow.indexOf('run: node scripts/verify-cn.mjs');
+ const early=workflow.indexOf('path: .work/cn-installation-identity.json');
+ const fullCheck=workflow.indexOf('run: node scripts/verify-dual.mjs');
+ assert.ok(check>0&&check<early&&early<fullCheck&&fullCheck<workflow.indexOf('path: .work/dual-online.json'));
+ assert.match(workflow.slice(early,fullCheck),/if-no-files-found: error[\s\S]*!cancelled\(\) && steps.installed.outcome == 'success'/);
+ assert.doesNotMatch(workflow,/continue-on-error/);
+ assert.equal(workflow.match(/overwrite: true/g)?.length,2);
  const minutes=Number(workflow.match(/timeout-minutes: (\d+)/)[1]);
  const verify=await fs.readFile(new URL('../scripts/verify-cn.mjs',import.meta.url),'utf8');
  const full=await fs.readFile(new URL('../scripts/verify-dual.mjs',import.meta.url),'utf8');

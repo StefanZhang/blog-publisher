@@ -14,7 +14,7 @@
 4. 本机合并入口通过 workflow_dispatch 立即通知 `publish-content-dual`，携带合并后的完整 SHA。只对仍是 main 的合规提交等待最多 50 分钟，核对两条 push 工作流最新一次成功的 archive，不回退旧成功记录。定时检查每 15 分钟计划一次，作为网页手工合并及事件漏发的兜底，实际可能延迟。发布锁共用，并发排队可能由更新的任务替代。兜底检查遇到尚无发布记录的合规新内容时也等待同一对归档，发布阶段立即复核。无变化退出，不要求每天点审批。受保护的固定发布器检查指定账号的合并记录、整棵维护基线的代码摘要与前端变更证据、私有包 SHA、工具链、控制文件、两包 commit 和文章 ID 集合。
 5. 如有新文章 ID，先以固定已审阅 Worker 代码更新 known-ids（不改 SALT、数据库、schema、路由、定时清理）；ID 不变则不上传 Worker。之后分别做两包固定预览和 alias 的完整资源/历史路径验收、noindex 和互动服务检查。
 6. 上传原 `.com` 封存包到 Pages main，逐文件检查；通过后把 `.cn` 固定预览、manifest、来源和 hash 交给香港接收器。接收器等待整个发布 run 成功，匿名取回并验证文件，原子切换站点目录。无 SSH 发布密钥。
-7. 独立的 `CN installation identity` 工作流等待香港安装身份，再逐文件检查两站、历史/query URL 和互动服务；查看 `dual-online-<run>` 回执 `passed=true` 才表示本次两目标验收成功。
+7. 独立工作流先验证香港安装身份、首页、健康端点和 www，随后上传 `cn-installation-identity-<run>`。前三分钟每 15 秒重查尚未匹配的清单，之后每 30 秒，等待上限仍为 15 分钟。安装证据可供进度查询，无法据此宣布验收成功。即便上传证据失败，安装检查成功时仍继续双站全检，并保留整项任务失败。只有当前 run 和 attempt 成功、两站完整检查与互动服务均通过、`dual-online-<run>` 的 `passed=true`，才算两站通过。
 
 自动流程不会向 GitHub “代点批准”。它使用单独的 `content-auto` Environment：仅受保护 main，禁止管理员 bypass，无 required reviewer。网站维护的双站请求也使用这一自动环境，要求指定账号、精确双包和本仓库已审阅的基线。定时器、文章事件不会发布维护基线。原 `preview` 用于独立服务与凭据维护，`production` 用于备用的分站 `.com` 提升，二者保留人工保护。本地合并入口与手动合并共用同一套发布资格校验。
 
@@ -43,7 +43,7 @@
 1. 源库 CI 合并凭证脚本经 PR/main CI 通过；publisher 固定该源码版本的工作流/程序 SHA 和完整非内容树身份。源码 CI 使用临时 `pull-requests:read` 收集证据，无部署 secret；发布器现有私库 token 仍只有 Contents/Actions read。
 2. 建立 `content-auto` main-only 环境，不改旧审批环境；把该环境 API 返回的**公钥**固定在 `content-secret-recipient.json`，不提交任何秘密。
 3. 合并 publisher PR，通过精确 main CI。运行 `bootstrap-content-secrets.yml`，由人批准现有 preview 环境。GitHub 内部使用 libsodium sealed box 把三项现有 CF 配置加密到固定的 content-auto GitHub 公钥，只导出密文（保留1天）。维护者核对精确 run/commit/attempt、公钥未变，用 GitHub owner CLI 提交 `encrypted_value` 和 `key_id` 到对应环境的三个 secret。不得解密、打印明文或把 owner 凭据交给 CI。
-4. 从 GitHub 下载已通过精确 main push CI 的 `deploy/hk` 源码，运行 `upgrade.py --package <目录> --previous <当前安装40位SHA> --commit <新40位SHA> --ci-run <成功run>` 做只读验证，再加 `--apply`。入口复核 Git blob、main 祖先和 CI，持同一站点锁、备份/CAS替换固定 systemd service 路径；保留网站指针、Nginx、监控、证书、timer 启用状态和旧程序目录。失败恢复旧 unit；版本目录已存在或 receiver 忙时拒绝，不用手工覆盖绕过。
+4. 从 GitHub 下载已通过精确 main push CI 的 `deploy/hk` 源码，运行 `upgrade.py --package <目录> --previous <当前安装40位SHA> --commit <新40位SHA> --ci-run <成功run>` 做只读验证，再加 `--apply`。入口复核 Git blob、main 祖先和 CI，持同一站点锁、备份/CAS替换固定 systemd service 路径；保留网站指针、Nginx、监控、证书、timer 启用状态和旧程序目录。失败恢复旧 unit；版本目录已存在或 receiver 忙时拒绝，不用手工覆盖绕过。具体到从旧五分钟版本升级，验证和安装都需显式指定 `--faster-poll`，详见[迁移前提和恢复](../deploy/hk/README.md#接收周期升级)。
 5. 验证节点新 service 路径、timer、站点/监控未变，环境只含约定 secret 名称；经 publisher PR 设置 enabled=true，CI 通过后合并。首次真实纯内容 PR 由 Stefan 在网页合并，验证全链路线上回执。没有真实发布样本前，仅能声称代码/接入检查完成。
 6. 一次性 secret bootstrap 完成后禁用该 workflow；密钥轮换时由维护者按同样审批流程临时启用。密文 artifact 不含博客内容，只有 GitHub 持有解密私钥。
 
