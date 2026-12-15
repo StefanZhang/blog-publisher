@@ -96,7 +96,7 @@ export async function verifyCN({controllerRun,api,policy,request=fetch,now=Date.
     const p=trusted.payload;Object.assign(receipt,{sourceRun:p.sourceRun,sourceCommit:p.sourceCommit,artifactHash:p.artifactHash,
       deploymentID:trusted.deploymentID,deploymentURL:p.deploymentURL,manifest:p.manifest});
     if(policy.controllerRepo!==REPO||policy.config?.publicationOrigin!==CN||policy.config?.canonicalOrigin!=='https://stefanzhang.com')throw Error('Unreviewed CN verification policy');
-    phase='manifest';let bytes,reason='Manifest has not been installed';const deadline=now()+waitMs;
+    phase='manifest';let bytes,reason='Manifest has not been installed';const start=now(),deadline=start+waitMs;
     for(;;){
       try{
         const response=await request(CN+MANIFEST_PATH,{method:'GET',redirect:'manual',cache:'no-store',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(20000)});
@@ -106,7 +106,10 @@ export async function verifyCN({controllerRun,api,policy,request=fetch,now=Date.
         bytes=candidate;break;
       }catch(error){reason=error.message;}
       if(now()>=deadline)throw Error('CN installation deadline exceeded: '+reason);
-      await sleep(Math.min(pollMs,deadline-now()));
+      // Follow a normal receiver cycle closely, then resume the original
+      // interval. Only a byte-verified installation can end the wait early.
+      const interval=now()-start<180000?Math.min(pollMs,15000):pollMs;
+      await sleep(Math.min(interval,deadline-now()));
     }
     const manifest=validateManifest(json(bytes));
     if(manifest.headersSHA256!==policy.controlHashes?._headers)throw Error('Manifest header profile differs from reviewed policy');

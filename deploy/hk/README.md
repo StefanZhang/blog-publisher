@@ -72,7 +72,15 @@ sudo -n /usr/sbin/nginx -t
 sudo -n /usr/bin/systemctl reload nginx.service
 ```
 
-必须先核对真实 sudoers。程序不修改 sudoers。建议 systemd oneshot 每 5 分钟运行一次，随机延迟 ≤30 秒、超时 20 分钟；匿名 GitHub API 一轮 3 次请求，5 分钟周期约 36 请求/小时。API 限流/不可用/控制器未完成时不切站。错误进 journal，成功输出一条 JSON；无变更、锁冲突、等待控制器完成静默。告警沿用现有健康监控，不发送额外测试通知。健康脚本仅额外排除 `stefan-blog-cn-pull.service` 的 failed 状态：发布失败保留非零、journal 与 `.last-failure.json`，但不会把仍正常服务的旧站报成 DOWN；其它 failed units、资源阈值及 nginx 状态检查保留，首页通过实际 HTTPS 200、HTML 与 active 文件 SHA 验证。
+必须先核对真实 sudoers。程序不修改 sudoers。现有 systemd oneshot 结束 100 秒后再次运行，随机延迟最多 5 秒，精度 1 秒，执行超时仍为 20 分钟。空闲时只读一次交接列表，每小时约 36 次。只有当前目录、已安装回执、成功记录和本地清单对应同一次交接时才能省去后两次查询。新交接仍额外核对成功状态和控制器，检查失败不安装。同包重新交接先完整核验，保留初次安装回执和时间，只在成功记录中缓存两份交接的合并摘要。API 限流/不可用/控制器未完成时不切站。错误进 journal，成功输出一条 JSON；无变更、锁冲突、等待控制器完成静默。告警沿用现有健康监控，不发送额外测试通知。健康脚本仅额外排除 `stefan-blog-cn-pull.service` 的 failed 状态：发布失败保留非零、journal 与 `.last-failure.json`，但不会把仍正常服务的旧站报成 DOWN；其它 failed units、资源阈值及 nginx 状态检查保留，首页通过实际 HTTPS 200、HTML 与 active 文件 SHA 验证。
+
+匿名 API 的剩余量降至 6 次时，接收器把恢复时间写入 `.github-wait.json`，后续轮次不再发请求。遇到 403 或 429 尊重服务端要求，未给出时间时至少等待 5 分钟。等待不会解除安装失败的 30 分钟、2 小时、6 小时退避。接收器从不把 GitHub 访问令牌带到节点。
+
+## 接收周期升级
+
+沿用[固定版本检查](../../docs/CONTENT-PUBLICATION.md)和现有 timer。只有从 `2f7537a29cdbcf6500d7f22881f7eb0f27a38252` 升级，且旧 service、timer 字节完全一致、timer 已启动且启用、两个单元均无覆盖配置时，才允许在验证和正式升级时同时指定 `--faster-poll`。普通升级仍拒绝周期漂移。升级前核对没有进行中的交接或恢复，记录 active 和清单 SHA。确认匿名 API 余量足够进行两次验证，每次 4 个请求。
+
+升级在站点锁内备份两个单元并留存 `upgrade.json`，通过 systemd 校验才重新加载。验证、加载或启动失败时检查当前字节并恢复两个单元和原定时状态。若存在并发更改或恢复本身失败，停止并检查日志，不覆盖第三方修改。安装后核对 timer 仍为 active/enabled、服务仍以原非特权用户运行、站点指针与清单未动，观察两个自然轮次和下一次双站真实交接。不要额外启用手工同步任务。
 
 ## 原子激活与恢复
 

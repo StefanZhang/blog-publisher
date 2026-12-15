@@ -37,11 +37,24 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Verify installed identity, homepage, health and www redirect
+        id: installed
         run: node scripts/verify-cn.mjs
         env:
           GH_TOKEN: ${{ github.token }}
           CONTROLLER_RUN: ${{ inputs.controller_run_id || github.event.workflow_run.id }}
+      - name: Retain metadata-only installation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cn-installation-identity-${{ github.run_id }}
+          path: .work/cn-installation-identity.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
       - name: Full online checks for approved content or maintenance publication
+        # Keep checking the sites even on a failed evidence upload. The job
+        # still fails if either the upload or full online acceptance failed.
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: node scripts/verify-dual.mjs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,12 +67,5 @@ jobs:
           name: dual-online-${{ github.run_id }}
           path: .work/dual-online.json
           if-no-files-found: ignore
-          retention-days: 90
-      - name: Retain metadata-only installation evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: cn-installation-identity-${{ github.run_id }}
-          path: .work/cn-installation-identity.json
-          if-no-files-found: error
+          overwrite: true
           retention-days: 90

@@ -1,10 +1,11 @@
 [Unit]
-Description=Check the approved public CN deployment every five minutes
+Description=Check the approved public CN deployment
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=5min
-RandomizedDelaySec=30
+OnUnitInactiveSec=100s
+RandomizedDelaySec=5s
+AccuracySec=1s
 Unit=stefan-blog-cn-pull.service
 
 [Install]
