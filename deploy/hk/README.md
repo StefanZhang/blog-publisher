@@ -5,8 +5,8 @@
 ## 信任链
 
 - 只接受 `StefanZhang/blog-publisher` 的最新 `cn-pilot` deployment，作者必须 `github-actions[bot]`（固定 ID `41898282`、类型 Bot）；GitHub 实际 API 的 `performed_via_github_app` 可为空，若有值必须为 `github-actions`。
-- 成功状态还不够：对应 controller run 必须已经 completed/success，main，workflow `.github/workflows/publish-preview.yml`，SHA、attempt、仓库与回执全部一致。运行尚未结束时下一轮再取。
-- 只下载 `https://<8–32个小写hex>.stefanzhang-com.pages.dev/`；回执 URL 使用唯一无尾斜杠 origin；禁止 HTTP、别名域、重定向、外部域和任意 CLI origin 覆盖。
+- 成功状态还不够。对应 controller run 必须已经 completed/success，main，workflow 为 `.github/workflows/publish-preview.yml` 或 `.github/workflows/publish-content.yml`，SHA、attempt、仓库与回执全部一致。运行尚未结束时在额度允许的下一轮再取。
+- 清单和文件只从回执指定的 `https://<8–32个小写hex>.stefanzhang-com.pages.dev/` 下载。回执 URL 使用唯一无尾斜杠 origin，禁止 HTTP、别名域、重定向、外部域和任意 CLI origin 覆盖。预览别名仅用于下文的 HEAD 提示。
 - Manifest SHA/bytes 来自 controller 回执；每个文件逐一核对 bytes/SHA256，不执行下载内容。没有 GitHub 签名公钥体系：受信 GitHub 仓库/审批工作流本身是信任根。
 - 固定 header profile SHA 变更会拒绝，需维护者审阅后更新程序。路由只允许结构化 301 数据；当前 receiver 额外拒绝字面 `$`、attachment 保留字符的 percent 编码（当前实际数据均无这些项），不猜测未知语义。
 
@@ -72,7 +72,16 @@ sudo -n /usr/sbin/nginx -t
 sudo -n /usr/bin/systemctl reload nginx.service
 ```
 
-必须先核对真实 sudoers。程序不修改 sudoers。现有 systemd oneshot 结束 100 秒后再次运行，随机延迟最多 5 秒，精度 1 秒，执行超时仍为 20 分钟。空闲时只读一次交接列表，每小时约 36 次。只有当前目录、已安装回执、成功记录和本地清单对应同一次交接时才能省去后两次查询。新交接仍额外核对成功状态和控制器，检查失败不安装。同包重新交接先完整核验，保留初次安装回执和时间，只在成功记录中缓存两份交接的合并摘要。API 限流/不可用/控制器未完成时不切站。错误进 journal，成功输出一条 JSON；无变更、锁冲突、等待控制器完成静默。告警沿用现有健康监控，不发送额外测试通知。健康脚本仅额外排除 `stefan-blog-cn-pull.service` 的 failed 状态：发布失败保留非零、journal 与 `.last-failure.json`，但不会把仍正常服务的旧站报成 DOWN；其它 failed units、资源阈值及 nginx 状态检查保留，首页通过实际 HTTPS 200、HTML 与 active 文件 SHA 验证。
+必须先核对真实 sudoers。程序不修改 sudoers。现有 systemd oneshot 结束 100 秒后再次运行，随机延迟最多 5 秒，精度 1 秒，执行超时仍为 20 分钟。
+
+### 交接发现与 GitHub 请求预算
+
+- 已安装的服务每轮先检查恢复记录和 GitHub 通知的暂停期限。正常情况下对固定的 `https://release-preview.stefanzhang-com.pages.dev/_delivery/manifest.json` 做一次 HEAD，超时 4 秒，不跟随重定向。只比较强 ETag 的摘要，不读正文，不从别名安装。提示变化时本轮就查 GitHub，接下来 12 分钟优先每轮检查。已发现的待确认交接也会开启这段时间。
+- 首次运行、时间记录无效或时钟回拨时直接查 GitHub。其余空闲时间每满 300 秒在下一轮主动核对一次，正常约每小时 12 次。即使预览不可用、缓存未更新或同包重发，也能发现新交接。无提示时通常要等最多约三个定时周期，另计执行、限流和失败退避。
+- 在站点锁内持久化 `.github-poll.json`，只调节查询时机。每个实际尝试的 GitHub 请求计 90 秒，累计未消化的时间超过 270 秒就暂缓下一批。稳定速率约 40 次/小时，允许有限突发。完整一批包含 1 次查询、待确认时的 2–3 次或轮换时最多 4 次。与其他同出口程序共享的匿名额度仍以 GitHub 返回值为准。
+- 查看 `journalctl -u stefan-blog-cn-pull.service -o cat` 中的 `github-poll`。按 `requests` 汇总尝试次数。`remaining` 是 GitHub 最近一次返回的同出口剩余额度，可能来自缓存或缺失。`idle` 和 `budget` 表示本轮未查 GitHub，不能算作发布成功。先核对 `last-success.json` 与实际站点，再看独立验收结果。不要手工清空等待状态或另开定时器。
+
+只有当前目录、已安装回执、成功记录和本地清单对应同一次交接时才能省去后两次查询。新交接仍额外核对成功状态和控制器，检查失败不安装。同包重新交接先完整核验，保留初次安装回执和时间，只在成功记录中缓存两份交接的合并摘要。API 限流/不可用/控制器未完成时不切站。错误进 journal，安装成功另有一条 JSON。锁冲突静默。告警沿用现有健康监控，不发送额外测试通知。健康脚本仅额外排除 `stefan-blog-cn-pull.service` 的 failed 状态：发布失败保留非零、journal 与 `.last-failure.json`，但不会把仍正常服务的旧站报成 DOWN；其它 failed units、资源阈值及 nginx 状态检查保留，首页通过实际 HTTPS 200、HTML 与 active 文件 SHA 验证。
 
 匿名 API 的剩余量降至 6 次时，接收器把恢复时间写入 `.github-wait.json`，后续轮次不再发请求。遇到 403 或 429 尊重服务端要求，未给出时间时至少等待 5 分钟。等待不会解除安装失败的 30 分钟、2 小时、6 小时退避。接收器从不把 GitHub 访问令牌带到节点。
 
