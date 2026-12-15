@@ -27,7 +27,7 @@ HEALTH='/usr/local/sbin/static-node-healthcheck'
 BACKUPS='/var/backups/stefanzhang-cn'
 EXPECTED={VHOST:'5fb37954e536e13683ff8dbf5b64a9279fb28eed65c6efb403a7cbc50ae8f917',HEALTH:'0364a8cedc5e335adf8e52c7f48f8be3e70061617e0120cbf349601e2515e1fb'}
 UNIT='stefan-blog-cn-pull'
-PROGRAM_FILES=['bootstrap.py','puller.py','routing.py','site_health.py']
+PROGRAM_FILES=['bootstrap.py','puller.py','routing.py','site_health.py','retention.py']
 OLD_UNITS=['static-mirror-check.timer','static-mirror-check.service','static-mirror-force.timer','static-mirror-force.service']
 OLD_CURL="""if ! curl --fail --silent --show-error --max-time 5 \\
   --header 'Host: stefanzhang.cn' http://127.0.0.1/ >/dev/null; then"""

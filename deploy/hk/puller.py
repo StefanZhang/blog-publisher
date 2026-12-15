@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import retention
 from urllib.parse import urlsplit
 from routing import (validate_manifest,generate_nginx,file_route,HEX64,MAX_MANIFEST,MAX_FILE,
                      MANIFEST_PATH,CANONICAL,PUBLICATION)
@@ -340,6 +341,7 @@ def handoff(base,fetcher,previous):
         if previous and previous['deploymentId']==receipt['deploymentId'] and time.time()<previous['retryAfter']:
             raise RuntimeError('Deployment '+str(receipt['deploymentId'])+' remains failed; retry after '+str(int(previous['retryAfter']))+': '+previous['error'])
         if already_installed(base,receipt) and not previous:
+            retention.on_idle(sys.modules[__name__],base,fetcher,receipt)
             return None,{'status':'unchanged','artifactHash':receipt['payload']['artifactHash']}
         if not confirmed(fetcher,receipt):return None,{'status':'waiting'}
         return receipt,None
@@ -431,7 +433,7 @@ def install_receipt(base,fetcher,receipt,command,verify):
             try:verify(p,manifest);last=None;break
             except Exception as error:last=error;time.sleep(1)
         if last:raise last
-        atomic_json(base/'last-success.json',{'deploymentId':receipt['deploymentId'],'artifactHash':p['artifactHash'],'controllerRun':p['controllerRun'],'activatedAt':time.time(),'directory':str(final)})
+        atomic_json(base/'last-success.json',{'deploymentId':receipt['deploymentId'],'artifactHash':p['artifactHash'],'controllerRun':p['controllerRun'],'activatedAt':time.time(),'directory':str(final),'previousHash':old.name.removeprefix('cn-')})
         finish_journal(base)
     except Exception as error:
         if switched:
@@ -443,6 +445,12 @@ def install_receipt(base,fetcher,receipt,command,verify):
     return {'status':'deployed','artifactHash':p['artifactHash'],'files':len(manifest['files'])+1,'directory':str(final)}
 
 def main():
+    if sys.argv[1:]==['--retention-plan'] or (len(sys.argv)==3 and sys.argv[1]=='--retention-apply' and HEX64.fullmatch(sys.argv[2])):
+        if os.geteuid()==0:raise ValueError('Use the unprivileged receiver account')
+        raw=sys.stdin.buffer.read(262145)
+        if len(raw)>262144:raise ValueError('Plan too large')
+        print(json.dumps(retention.initialize(sys.modules[__name__],BASE,raw,sys.argv[2] if len(sys.argv)==3 else None)))
+        return
     if len(sys.argv)!=1:raise ValueError('No online origin/root overrides are supported')
     result=pull_once()
     if result['status']=='deployed':print(json.dumps(result))
