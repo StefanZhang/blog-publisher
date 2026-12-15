@@ -55,16 +55,35 @@ class Fetcher:
     def __init__(self):
         self.opener=urllib.request.build_opener(NoRedirect())
         self.resume_at=0
+        self.github_calls=0
+        self.github_remaining=None
+
+    def preview_hint(self):
+        # The shared alias can wake the poller, never supply a receipt or a file.
+        url='https://release-preview.stefanzhang-com.pages.dev/'+MANIFEST_PATH
+        req=urllib.request.Request(url,method='HEAD',headers={
+            'User-Agent':'StefanBlog-CN-Puller/1','Accept-Encoding':'identity','Cache-Control':'no-cache'})
+        try:
+            with self.opener.open(req,timeout=4) as response:
+                tag=response.headers.get('ETag','')
+                if response.status==200 and re.fullmatch(r'"[a-f0-9]{32}"',tag):
+                    return sha(tag.encode('ascii'))
+        except urllib.error.HTTPError as error:
+            error.close()
+        except (OSError,http.client.HTTPException,ValueError):
+            pass  # A missing, stale or unusable hint cannot stop reconciliation.
+        return None
 
     def rate_window(self,headers,limited=False):
-        # Save only a time, never the response body or headers. These requests
-        # share the node's anonymous budget with maintenance tools.
+        # Persist only the reset deadline, never raw headers or response bodies.
+        # The journal can show how much of the shared IP quota remains.
         now=int(time.time())
         remaining=headers.get('X-RateLimit-Remaining','')
         reset=headers.get('X-RateLimit-Reset','')
         retry=headers.get('Retry-After','')
         if retry.isdecimal():self.resume_at=max(self.resume_at,now+int(retry)+1)
-        if remaining.isdecimal() and int(remaining)<=6:
+        self.github_remaining=int(remaining) if remaining.isdecimal() else None
+        if self.github_remaining is not None and self.github_remaining<=6:
             reset_at=int(reset) if reset.isdecimal() else 0
             self.resume_at=max(self.resume_at,reset_at+1 if reset_at>now else now+300)
         if limited and not self.resume_at:self.resume_at=now+300
@@ -83,6 +102,7 @@ class Fetcher:
     def get(self,url,limit):
         github=url.startswith(API+'/')
         if github and self.resume_at>time.time():raise RuntimeError('GitHub rate reserve reached; waiting for reset')
+        if github:self.github_calls+=1
         try:response=self.response(url)
         except urllib.error.HTTPError as error:
             if github and error.code in (403,429):self.rate_window(error.headers,limited=True)
@@ -328,7 +348,77 @@ def already_installed(base,receipt):
             and success.get('artifactHash')==p['artifactHash'] and success.get('controllerRun')==installed.get('payload',{}).get('controllerRun')
             and type(success.get('activatedAt')) in (float,int) and matches(target,'site/'+MANIFEST_PATH,p['manifest']))
 
-def handoff(base,fetcher,previous):
+# The 100s timer is unchanged. Account for whole discovery batches (1 idle,
+# 2-3 pending, up to 4 with retention). Allow three requests of burst before
+# deferring a batch; never interrupt identity checks to meet this local budget.
+RECONCILE=300
+FAST_WINDOW=720
+REQUEST_SECONDS=90
+BURST=3*REQUEST_SECONDS
+
+def poll_state(path,now):
+    try:
+        row=json_data(retention.regular(path,1024))
+        if (exact_keys(row,('checked','hint','fastUntil','debtUntil','failed'))
+                and all(type(row[k]) is int for k in ('checked','fastUntil','debtUntil'))
+                and type(row['failed']) is bool and 0<row['checked']<=now
+                and 0<=row['fastUntil']<=row['checked']+FAST_WINDOW
+                and 0<=row['debtUntil']<=row['checked']+BURST+4*REQUEST_SECONDS
+                and (row['hint'] is None or (isinstance(row['hint'],str) and HEX64.fullmatch(row['hint'])))):
+            return row
+    except (FileNotFoundError,ValueError,RecursionError):
+        pass
+    # Timing only. A cache miss (including clock rollback) forces a fresh read.
+    return dict(checked=0,hint=None,fastUntil=0,debtUntil=0,failed=False)
+
+def scheduled_handoff(base,fetcher,previous):
+    path=base/'.github-poll.json'
+    now=int(time.time())
+    state=poll_state(path,now)
+    debt=state['debtUntil']
+    if debt>now+BURST:
+        print(json.dumps(dict(event='github-poll',reason='budget',requests=0,retryAt=debt-BURST)),flush=True)
+        if previous or state['failed']:raise RuntimeError('Failed handoff pending GitHub request budget')
+        return None,{'status':'deferred'}
+    hint=fetcher.preview_hint()
+    changed=hint is not None and state['hint'] is not None and hint!=state['hint']
+    fast=now+FAST_WINDOW if changed else state['fastUntil']
+    if not state['checked']:reason='initial'
+    elif changed:reason='change'
+    elif previous or state['failed']:reason='retry'
+    elif now<fast:reason='fast'
+    elif now-state['checked']>=RECONCILE:reason='periodic'
+    else:
+        print(json.dumps(dict(event='github-poll',reason='idle',requests=0,hint=bool(hint))),flush=True)
+        return None,{'status':'deferred'}
+    before=fetcher.github_calls
+    failed=True
+    try:
+        receipt,idle=inspect_handoff(base,fetcher,previous)
+        # A pending controller deserves a prompt recheck even without an alias change.
+        if idle and idle['status']=='waiting' and fetcher.github_calls-before>1:
+            fast=now+FAST_WINDOW
+        failed=False
+        return receipt,idle
+    finally:
+        count=fetcher.github_calls-before
+        atomic_json(path,dict(checked=now,hint=hint or state['hint'],fastUntil=fast,
+                              debtUntil=max(debt,now)+count*REQUEST_SECONDS,failed=failed))
+        print(json.dumps(dict(event='github-poll',reason=reason,requests=count,
+                              hint=bool(hint),remaining=fetcher.github_remaining)),flush=True)
+
+def inspect_handoff(base,fetcher,previous):
+    receipt=latest_receipt(fetcher)
+    if receipt is None:return None,{'status':'waiting'}
+    if previous and previous['deploymentId']==receipt['deploymentId'] and time.time()<previous['retryAfter']:
+        raise RuntimeError('Deployment '+str(receipt['deploymentId'])+' remains failed; retry after '+str(int(previous['retryAfter']))+': '+previous['error'])
+    if already_installed(base,receipt) and not previous:
+        retention.on_idle(sys.modules[__name__],base,fetcher,receipt)
+        return None,{'status':'unchanged','artifactHash':receipt['payload']['artifactHash']}
+    if not confirmed(fetcher,receipt):return None,{'status':'waiting'}
+    return receipt,None
+
+def handoff(base,fetcher,previous,scheduled):
     wait=base/'.github-wait.json'
     if wait.exists() or wait.is_symlink():
         until=json_data(regular_file(base,wait.name).read_bytes())
@@ -336,20 +426,13 @@ def handoff(base,fetcher,previous):
         if until>time.time():raise RuntimeError('GitHub rate reserve; retry after '+str(until))
         wait.unlink()
     try:
-        receipt=latest_receipt(fetcher)
-        if receipt is None:return None,{'status':'waiting'}
-        if previous and previous['deploymentId']==receipt['deploymentId'] and time.time()<previous['retryAfter']:
-            raise RuntimeError('Deployment '+str(receipt['deploymentId'])+' remains failed; retry after '+str(int(previous['retryAfter']))+': '+previous['error'])
-        if already_installed(base,receipt) and not previous:
-            retention.on_idle(sys.modules[__name__],base,fetcher,receipt)
-            return None,{'status':'unchanged','artifactHash':receipt['payload']['artifactHash']}
-        if not confirmed(fetcher,receipt):return None,{'status':'waiting'}
-        return receipt,None
+        if scheduled:return scheduled_handoff(base,fetcher,previous)
+        return inspect_handoff(base,fetcher,previous)
     finally:
         until=getattr(fetcher,'resume_at',0)
         if until>time.time():atomic_json(wait,until)
 
-def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck):
+def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck,*,scheduled=False):
     fetcher=fetcher or Fetcher();base=Path(base)
     if base.is_symlink() or not base.is_dir():raise ValueError('Maintainer must initialize fixed site directory')
     base=base.resolve(strict=True)
@@ -360,7 +443,7 @@ def pull_once(base=BASE,fetcher=None,command=run_command,verify=postcheck):
         except BlockingIOError:return {'status':'locked'}
         recover_interrupted(base,command)
         previous=failure_state(base)
-        receipt,idle=handoff(base,fetcher,previous)
+        receipt,idle=handoff(base,fetcher,previous,scheduled)
         if idle is not None:return idle
         try:
             result=install_receipt(base,fetcher,receipt,command,verify)
@@ -452,7 +535,7 @@ def main():
         print(json.dumps(retention.initialize(sys.modules[__name__],BASE,raw,sys.argv[2] if len(sys.argv)==3 else None)))
         return
     if len(sys.argv)!=1:raise ValueError('No online origin/root overrides are supported')
-    result=pull_once()
+    result=pull_once(scheduled=True)
     if result['status']=='deployed':print(json.dumps(result))
 if __name__=='__main__':
     try:main()
