@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';import path from 'node:path';
 import {atomicJson,checkSeal,digest} from './files.mjs';
 import {hasLocalImagePolicy} from '../lib/image-refs.mjs';
 import {verificationTarget,verifyTargetHealth} from './target-policy.mjs';
-import {resourceTimeoutMs,forEachConcurrent} from '../lib/verification-runtime.mjs';
+import {resourceTimeoutMs,forEachConcurrent,forEachResource,cnReadLimit} from '../lib/verification-runtime.mjs';
 const release=path.resolve(process.argv[2]||'');const baseIndex=process.argv.indexOf('--base');
 if(!process.argv[2]||baseIndex<0)throw new Error('Usage: npm run release:verify -- <release-directory> --base <https-origin> [--full] [--local] [--paired <pages-alias>]');
 const full=process.argv.includes('--full'),local=process.argv.includes('--local');
@@ -33,13 +33,14 @@ if(alias){
 
 async function verifyOrigin(target,label,readiness){
 const {base}=target;
+const cn=target.kind==='publication'&&base.origin==='https://stefanzhang.cn';
 const cases=legacy.slice(),failures=[];let checked=0;
 const scanStartedAt=new Date().toISOString();
 const started=performance.now(),slowResources=[];
 const urls=Object.entries(record.files).filter(([name])=>!['_headers','_redirects','_worker.js','_routes.json'].includes(name));
 const encodePath=name=>name.split('/').map(encodeURIComponent).join('/');
 const mimeFor=name=>/\.(png|jpe?g|webp|avif|gif)$/i.test(name)?'image/':name.endsWith('.css')?'text/css':name.endsWith('.js')?'javascript':name.endsWith('.html')?'text/html':null;
-await forEachConcurrent(urls,6,async([name,meta])=>{
+await forEachResource(urls,cn,async([name,meta])=>{
  const requestStarted=performance.now();let ttfbMs=null;
  const route=name==='index.html'?'/':name.endsWith('/index.html')?'/'+encodePath(name.slice(0,-10)):'/'+encodePath(name.endsWith('.html')?name.slice(0,-5):name);
  try{
@@ -62,7 +63,7 @@ const resourcesMs=Math.round(performance.now()-started),legacyStarted=performanc
 // .com Zone redirects and .cn local routing must both cover historical queries.
 // Pages preview and the development server do not implement these host rules.
 if(target.queries)cases.push(...JSON.parse(await fs.readFile(path.join(release,'query-urls.json'),'utf8')));
-await forEachConcurrent(cases,6,async c=>{
+await forEachConcurrent(cases,cn?cnReadLimit:6,async c=>{
  let url=new URL(c.url,base),response;const seen=new Set();let redirects=0;
  try{
   for(let hop=0;hop<10;hop++){
