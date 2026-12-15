@@ -12,6 +12,7 @@ import {assertAutoContext,assertAutoEnvironment,assertContentTree,assertMergeApp
 import {isChapterMigration,originalChapterChanges,assertOriginalChapterApproval} from './chapter-migration.mjs';
 import {assertReadinessApproval} from './content-readiness.mjs';
 import {canonicalIds,idsHash,assertLikesPolicy,prepareWorker,publishWorker,verifyReadiness,execute} from './likes-deploy.mjs';
+import {forTargets} from './lib/independent-targets.mjs';
 import {assertServicesReceipt,readCommentPageKeys,verifyServices} from './services.mjs';
 import {publicReceipt,deploymentOrigin} from './receipt.mjs';
 import {handoffPayload,publishHandoff} from './cn-handoff.mjs';
@@ -107,7 +108,7 @@ export async function main(env=process.env) {
   if(mode==='inspect')await protect();
   const originalFiles=chapterMigration?await originalChapterChanges({api,readTree:tree,currentTree:current,config,commit:sourceCommit}):null;
   const packages={},proofs={};
-  for(const target of ['cn','com']) {
+  await forTargets(['cn','com'],async target=>{
     packages[target]=await stages[target].download(runs[target]);
     const report=name=>readJSON(path.join(packages[target].release,'reports',name));
     const proof=await report('merge-approval.json');
@@ -120,7 +121,7 @@ export async function main(env=process.env) {
       assertReadinessApproval(proof,runs[target],config,source);
       assertOriginalChapterApproval(await report('wardley-merge-approval.json'),runs[target],config,originalFiles);
     } else assertMergeApproval(proof,runs[target],config,source);
-  }
+  });
   assertPair(packages.cn.record,packages.com.record,source);
   assertWindowPair(packages.cn.record.files,packages.com.record.files);
   if(mode==='publish'||maintenance)await Promise.all(Object.values(packages).map(pkg=>requireCurrentBase(pkg.record)));

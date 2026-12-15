@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';import path from 'node:path';import {spawnSync} from 'node:child_process';
+import {forEachConcurrent} from './lib/verification-runtime.mjs';
 import {validateDeliveryInventory} from './cn-inventory.mjs';
 import {downloadArchive} from './archive-source.mjs';
 import {latestArchivedRun} from './candidate-run.mjs';
@@ -17,7 +18,12 @@ async function currentRun(){
  if(!run)return null;assertRun(run,main,policy);return run;
 }
 async function download(run){
- for(const name of Object.keys(policy.sourceFileHashes)){const file=await api('contents/'+name+'?ref='+run.head_sha);if(file.encoding!=='base64')throw Error('Unexpected source file response');assertSourceFile(name,Buffer.from(file.content,'base64'),policy);}
+ // Only the pinned GETs for this one commit overlap. The archive is still gated by all pins.
+ await forEachConcurrent(Object.keys(policy.sourceFileHashes),3,async name=>{
+   const file=await api('contents/'+name+'?ref='+run.head_sha);
+   if(file.encoding!=='base64')throw Error('Unexpected source file response');
+   assertSourceFile(name,Buffer.from(file.content,'base64'),policy);
+ });
 
  const archived=await downloadArchive(run,api,readToken,root,request);
  const archive=path.join(root,'artifact.zip');

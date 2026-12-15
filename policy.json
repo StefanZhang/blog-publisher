@@ -35,12 +35,12 @@
     "scripts/lib/notes-images.mjs": "0fd2af54b5ef519e0924954546f677ee80a3fda4f972e3097e4f3e3a4563b65e",
     ".github/workflows/build-production.yml": "8f0dfb1114251095a7541b54d89a05712a7d59a837908ef0821077732ff23050",
     "scripts/release/content-approval.mjs": "acc6ea8aa382dff1ac9bbb395085e7ed136cc2f004a526abd6fee4b05a872a24",
-    "scripts/release/prepare.mjs": "5359bc6a02beaa378a2e4b61bf60a2fe6a29943d3571e800245503bbbf0b6f42",
+    "scripts/release/prepare.mjs": "0c3efa47d6b2306386a99e22180a003b4a82376ab089c08b73108a21320cbb53",
     "package.json": "ae9f6aab13065b3c768ad0ed81e9671f9aeedbe1b4e03c6a8c6273721775ef15",
     "scripts/check-image-identities.mjs": "579a6fec138b0a43d42850b97cf479ad42b90d3b3f1876de83fdd01c06e9257d",
     "scripts/check-image-fidelity.mjs": "9f2244f13993edd7fcd16728004d0638631fa1809135cab6c6cee33452bb97e8",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
-    ".github/actions/check-sealed-site/action.yml": "b8224f87c6e4dafcffc3eb7432f6ec24db3322459ea42011d6a1272b350b6e2e",
+    ".github/actions/check-sealed-site/action.yml": "275bee04359d29620d958c7e5d86f1675a304e40b0d52ef74a8681a424b78ee8",
     "scripts/release/merge-content.mjs": "ca5d4a2c7b2e48ad9818725e0d3136ad9ec3361e25ae3487c9c05630c0f9b29a",
     "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328",
     "scripts/release/frontend-policy.mjs": "b13f3da0b0d1195af8ca4240d4b504275cf8a3ecafda057b97cf108773ca25ed",
@@ -61,6 +61,9 @@
     "scripts/release/image-reuse.mjs": "b3aca1750430add8e7992b6b6dd5aef46779f2a32016c744ecb7ae56447ecc4e",
     "scripts/release/pin-images.mjs": "2a7578477585511651c1f91d9cc00a9513a1861320ad792b7d590d30f9219a66",
     "scripts/release/read-private-build.mjs": "99c2be88f67a8f55d543657cc3793e06a78d601de61a9c6cfb3fea12b9911163",
-    "scripts/release/files.mjs": "9372573e513448e45672ce09532f1e53433b0013f57df0f3e75f1bbff39cb6a7"
+    "scripts/release/files.mjs": "9372573e513448e45672ce09532f1e53433b0013f57df0f3e75f1bbff39cb6a7",
+    "scripts/lib/release-profile.mjs": "0a45b18f6e006ccc4c6fabdc3dc0972379fe01402b99ab91f6c51da836f7ec1e",
+    "scripts/qa/reading-navigation.mjs": "5be062040d9be773f0ef98c23a8e88d11d5f48e2de2ea78a8ced8b6cfeb8909a",
+    "scripts/release/check-built-site.mjs": "adecdb1bd19ce6a719726150e3a3ce4791cce62b0a516461c902494088b12402"
   }
 }

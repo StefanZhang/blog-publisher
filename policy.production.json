@@ -18,7 +18,7 @@
     "wranglerVersion": "4.45.0"
   },
   "controlHashes": {
-    "_headers": "1d9a23042b6420610c190f2d0106a9dea1e8be3dc3c989c0497203f1ed356fbe",
+    "_headers": "10cc96bbafeb26939bebfc8432e64c4de0dbe88711c1b6778e409c173f1630dc",
     "_redirects": "d42415d32b38511fde5831f4717c16d76ca073423443e59f269d8a056f8348ea",
     "_worker.js": "e2182d379b7ef0253f425bd99d6f33598290e69e7248bc9e3abe8e2772a37b52",
     "_routes.json": "196e17fc717d6cec24a7f15f85080857562d72d9bbb49e48023d29cbb66be485"
@@ -31,8 +31,8 @@
     "scripts/release/archive.mjs": "264eba41f48ed3857beb9a5d2c76ab545d94aaa0cbc1d4fddd58dcb7d643f0d2",
     "scripts/lib/release-archive.mjs": "c7b12c8d307ff5ced8b6ff053cc2615377160dae37d18ef722ee0640fe7e0788",
     ".github/workflows/build-production.yml": "8f0dfb1114251095a7541b54d89a05712a7d59a837908ef0821077732ff23050",
-    "scripts/release/prepare.mjs": "5359bc6a02beaa378a2e4b61bf60a2fe6a29943d3571e800245503bbbf0b6f42",
-    "scripts/lib/release-profile.mjs": "383c7007f0070a998e504492e605e6d92af839d39058eeec2fc96d8191278f9c",
+    "scripts/release/prepare.mjs": "0c3efa47d6b2306386a99e22180a003b4a82376ab089c08b73108a21320cbb53",
+    "scripts/lib/release-profile.mjs": "0a45b18f6e006ccc4c6fabdc3dc0972379fe01402b99ab91f6c51da836f7ec1e",
     "release.production.config.json": "f5dbb8ac7afa57970316be4ed3e86ee54207838e78df8069f4b7e43709f57ec3",
     "scripts/check-source-images.mjs": "772bee410a0ff3abf66cd9e2e119f5bfbb9fdefd7daf7be591b68583510d8f58",
     "scripts/check-notes-images.mjs": "296afd6b7641057c484978ea80bbb371e1f5353f88d6988588b9ad98aa1c0181",
@@ -42,7 +42,7 @@
     "scripts/check-image-identities.mjs": "579a6fec138b0a43d42850b97cf479ad42b90d3b3f1876de83fdd01c06e9257d",
     "scripts/check-image-fidelity.mjs": "9f2244f13993edd7fcd16728004d0638631fa1809135cab6c6cee33452bb97e8",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
-    ".github/actions/check-sealed-site/action.yml": "b8224f87c6e4dafcffc3eb7432f6ec24db3322459ea42011d6a1272b350b6e2e",
+    ".github/actions/check-sealed-site/action.yml": "275bee04359d29620d958c7e5d86f1675a304e40b0d52ef74a8681a424b78ee8",
     "scripts/release/merge-content.mjs": "ca5d4a2c7b2e48ad9818725e0d3136ad9ec3361e25ae3487c9c05630c0f9b29a",
     "scripts/release/release-zip.py": "716fa0226d039136cd81883585d5269e809ee94e8171391fc3996303dd3cb328",
     "scripts/release/frontend-policy.mjs": "b13f3da0b0d1195af8ca4240d4b504275cf8a3ecafda057b97cf108773ca25ed",
@@ -63,6 +63,8 @@
     "scripts/release/image-reuse.mjs": "b3aca1750430add8e7992b6b6dd5aef46779f2a32016c744ecb7ae56447ecc4e",
     "scripts/release/pin-images.mjs": "2a7578477585511651c1f91d9cc00a9513a1861320ad792b7d590d30f9219a66",
     "scripts/release/read-private-build.mjs": "99c2be88f67a8f55d543657cc3793e06a78d601de61a9c6cfb3fea12b9911163",
-    "scripts/release/files.mjs": "9372573e513448e45672ce09532f1e53433b0013f57df0f3e75f1bbff39cb6a7"
+    "scripts/release/files.mjs": "9372573e513448e45672ce09532f1e53433b0013f57df0f3e75f1bbff39cb6a7",
+    "scripts/qa/reading-navigation.mjs": "5be062040d9be773f0ef98c23a8e88d11d5f48e2de2ea78a8ced8b6cfeb8909a",
+    "scripts/release/check-built-site.mjs": "adecdb1bd19ce6a719726150e3a3ce4791cce62b0a516461c902494088b12402"
   }
 }
