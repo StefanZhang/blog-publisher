@@ -148,8 +148,25 @@ export async function main(env=process.env) {
   }
   function wrangler(args,cwd,token){return execute('npx',['--yes','wrangler@4.45.0',...args],{cwd,env:{PATH:env.PATH,HOME:env.HOME,CI:'true',NO_COLOR:'1',WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:path.resolve('.work/wrangler-private.log'),CLOUDFLARE_API_TOKEN:token,CLOUDFLARE_ACCOUNT_ID:env.CLOUDFLARE_ACCOUNT_ID}});}
   async function upload(target,branch){await recheck();const out=wrangler(['pages','deploy',packages[target].release+'/site','--project-name=stefanzhang-com','--branch='+branch,'--commit-hash='+sourceCommit,'--commit-message=Source-CI-'+runs[target].id],process.cwd(),env.CLOUDFLARE_API_TOKEN);const matches=[...new Set(out.match(/https:\/\/[a-f0-9]{8,32}\.stefanzhang-com\.pages\.dev/g)||[])];if(matches.length!==1)throw Error('Cannot identify fixed Pages deployment');return deploymentOrigin(matches[0]);}
-  async function verify(target,base,full=false){execute(process.execPath,['scripts/release/verify.mjs',packages[target].release,'--base',base,...(full?['--full']:[])]);const p=await readJSON(path.join(packages[target].release,full?'verified-full.json':'verified-static.json'));assertRemoteCoverage(p,packages[target].record,base,(await readJSON(path.join(packages[target].release,'legacy-urls.json'))).length+(base===packages[target].record.config.publicationOrigin?(await readJSON(path.join(packages[target].release,'query-urls.json'))).length:0));return p;}
-  async function preview(target){const fixedURL=await upload(target,'release-preview');const fixed=await verify(target,fixedURL),alias=await verify(target,policies[target].previewOrigin);for(const base of [fixedURL,alias.base]){const r=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(20000)});await r.body?.cancel();if(r.status!==200||!r.headers.get('x-robots-tag')?.split(/[,\s]+/).includes('noindex'))throw Error('Preview indexing guard failed');}return {fixedURL,fixed,alias};}
+  // Read-only HTTP verification does not need the credentials used for upload.
+  const verifyCommand=(...args)=>execute(process.execPath,['scripts/release/verify.mjs',...args],{
+    env:{PATH:env.PATH,LANG:'C.UTF-8'}
+  });
+  async function verifyPages(target,fixedURL,origin){
+    const {release,record}=packages[target];
+    verifyCommand(release,'--base',fixedURL,'--paired',origin);
+    const fixed=await readJSON(path.join(release,'verified-fixed.json'));
+    const alias=await readJSON(path.join(release,'verified-static.json'));
+    const routes=(await readJSON(path.join(release,'legacy-urls.json'))).length;
+    assertRemoteCoverage(fixed,record,fixedURL,routes);
+    assertRemoteCoverage(alias,record,origin,routes);
+    if(fixed.scope!=='static'||alias.scope!=='static')throw Error('Wrong Pages acceptance scope');
+    return {fixed,alias};
+  }
+  async function preview(target){
+    const fixedURL=await upload(target,'release-preview');
+    const {fixed,alias}=await verifyPages(target,fixedURL,policies[target].previewOrigin);
+    for(const base of [fixedURL,alias.base]){const r=await fetch(base+'/',{redirect:'manual',signal:AbortSignal.timeout(20000)});await r.body?.cancel();if(r.status!==200||!r.headers.get('x-robots-tag')?.split(/[,\s]+/).includes('noindex'))throw Error('Preview indexing guard failed');}return {fixedURL,fixed,alias};}
   try {
     let cnPreview,cnEnv,servicesReceipt,pageKeys;
     await publicationSequence({
@@ -192,9 +209,11 @@ export async function main(env=process.env) {
       await requireCurrentBase(packages.cn.record);
     }
     await requireCurrentBase(packages.com.record);const productionURL=await upload('com','main');
-    receipt.targets.com={deploymentURL:productionURL,fixed:await verify('com',productionURL),project:await verify('com','https://stefanzhang-com.pages.dev')};
+    const {fixed,alias:project}=await verifyPages('com',productionURL,'https://stefanzhang-com.pages.dev');
+    receipt.targets.com={deploymentURL:productionURL,fixed,project};
     if(config.comVerificationBase==='https://stefanzhang.com'){
-      const proof=await verify('com',config.comVerificationBase,true);
+      verifyCommand(packages.com.release,'--base',config.comVerificationBase,'--full');
+      const proof=await readJSON(path.join(packages.com.release,'verified-full.json'));
       const count=async name=>(await readJSON(path.join(packages.com.release,name+'-urls.json'))).length;
       receipt.targets.com.formal=verifiedDelivery(proof,packages.com.record,runs.com,await count('legacy')+await count('query'));
       const home=await fetch(config.comVerificationBase+'/',{redirect:'manual',signal:AbortSignal.timeout(20000)});

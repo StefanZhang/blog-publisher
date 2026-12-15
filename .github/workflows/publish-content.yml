@@ -119,8 +119,10 @@ jobs:
         with:
           name: dual-http-diagnostics
           path: |
+            .work/cn/release/verified-fixed.json
             .work/cn/release/verified-static.json
             .work/cn/release/verified-full.json
+            .work/com/release/verified-fixed.json
             .work/com/release/verified-static.json
             .work/com/release/verified-full.json
           if-no-files-found: ignore
