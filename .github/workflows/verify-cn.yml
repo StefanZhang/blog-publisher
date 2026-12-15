@@ -52,6 +52,7 @@ jobs:
           overwrite: true
           retention-days: 90
       - name: Full online checks for approved content or maintenance publication
+        id: accepted
         # Keep checking the sites even on a failed evidence upload. The job
         # still fails if either the upload or full online acceptance failed.
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
@@ -69,3 +70,13 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 90
+
+      # Non-secret digest only. No new write permissions or VPS credential.
+      - name: Record the verified pair for local rollback rotation
+        if: ${{ success() && steps.accepted.outputs.marker != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.accepted.outputs.marker }}
+          path: .work/hk-accepted.txt
+          if-no-files-found: error
+          retention-days: 30

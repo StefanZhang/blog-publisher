@@ -9,6 +9,7 @@ import {forTargets,verifySite} from './lib/independent-targets.mjs';
 import {readCommentPageKeys,verifyServices} from './services.mjs';
 import {atomicJson} from './release/files.mjs';
 import {verifiedDelivery} from './lib/verified-delivery.mjs';
+import {retentionMarker} from './lib/retention-marker.mjs';
 import {onlineEvidence} from './lib/online-evidence.mjs';
 const env=process.env,repo='StefanZhang/blog-publisher';
 async function main(){
@@ -69,7 +70,12 @@ async function main(){
     if(!services.passed)throw Error('Online independent services failed');
     result.services=services;result.passed=true;
     result.formalCOMVerified=evidence.comBase==='https://stefanzhang.com';
-  }catch(e){result.failures.push({error:e.message});throw e;}
+    const marker=retentionMarker(trusted,record,result,Number(env.GITHUB_RUN_ATTEMPT));
+    if(marker&&env.GITHUB_OUTPUT){
+      await fs.writeFile('.work/hk-accepted.txt',marker+'\n',{flag:'wx'});
+      await fs.appendFile(env.GITHUB_OUTPUT,'marker='+marker+'\n');
+    }
+  }catch(e){result.passed=false;result.failures.push({error:e.message});throw e;}
   finally{
     await atomicJson('.work/dual-online.json',result);
     if(env.GITHUB_STEP_SUMMARY)await fs.appendFile(env.GITHUB_STEP_SUMMARY,'\n## '+(result.scope==='dual-online'?'Paired':'CN maintenance')+' online acceptance: '+(result.passed?'passed':'FAILED')+'\n\nSource '+result.sourceCommit+'. Formal COM verified: '+(result.formalCOMVerified===true)+'. Inspect the per-target receipt; Pages project acceptance is not DNS cutover. No automatic website rollback was performed.\n');

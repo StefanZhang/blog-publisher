@@ -86,7 +86,7 @@ sudo -n /usr/bin/systemctl reload nginx.service
 
 接收器限制清单内资源合计 768 MiB，单文件 25 MiB，清单自身 8 MiB。已有节点只有按 [控制程序升级流程](../../docs/CONTENT-PUBLICATION.md) 安装通过 main CI 的固定版本后，新预算才生效；旧节点仍会拒收超过 450 MiB 的清单。不要通过修改节点文件放宽限制。
 
-下载前按接收器账号能用的磁盘块和 inode 估算完整新版本，含本地复制的旧文件、目录、清单、Nginx 配置和回执。按健康检查的 `df -P` 口径，使用率向上取整达到 85% 会影响 `/healthz`；在发布目录文件系统 84% 上限之下另留 128 MiB 和 128 个 inode。预计达到 80% 或放不下下一份等量版本时向 journal 预警。写入同步后、激活前复查；超限不切站，不自动清理历史。维护时用 `df -P / /var/www/stefanzhang.cn/releases` 和 `df -Pi /var/www/stefanzhang.cn/releases` 核对余量。
+下载前按接收器账号能用的磁盘块和 inode 估算完整新版本，含本地复制的旧文件、目录、清单、Nginx 配置和回执。按健康检查的 `df -P` 口径，使用率向上取整达到 85% 会影响 `/healthz`；在发布目录文件系统 84% 上限之下另留 128 MiB 和 128 个 inode。预计达到 80% 或放不下下一份等量版本时向 journal 预警。写入同步后、激活前复查；超限不切站，不会因容量告警自动删历史。维护时用 `df -P / /var/www/stefanzhang.cn/releases` 和 `df -Pi /var/www/stefanzhang.cn/releases` 核对余量。
 
 下载写 `releases/.building-*`；校验全部成功后改名 `releases/cn-<artifactHash>`。旧文件只有重新验 SHA 才复制复用，禁止符号链接复用。已有同版本目录必须全部字节和配置相同，否则拒绝覆盖。
 
@@ -95,6 +95,16 @@ sudo -n /usr/bin/systemctl reload nginx.service
 下载失败只删除本次 `mkdtemp` 创建、尚未改名的 `.building-*`；不扫描或删除其它 stage、已完成版本、旧 WordPress static-*、current 或 wrapper。磁盘不足拒绝发布。`.last-failure.json` 仅保存 deployment ID、controller run、简短错误和下次重试时间；同 deployment 失败后依次退避 30 分钟、2 小时、6 小时，继续失败保持 6 小时。新 deployment 可立即尝试，成功清除失败状态；退避仍返回非零，避免把未解决的发布失败伪装成健康。
 
 人工回滚必须先停止并禁用接收器 timer，等待其 service 空闲；在同一 `.pull.lock` 下保存当前指针、原子切 active、nginx -t/reload，再做 HTTPS 验收。确认应恢复自动发布前不要重新启用 timer，否则最新已批准的 deployment 会再次上线。无需停止或更改 `static-node-health.timer`。
+
+## 已验收版本的本地轮换
+
+日常只保留两份完整的受管副本，分别是当前版和上一已验收版。安装中会多一份。接收器升级本身不启用删除。首次启用由维护者逐份恢复并校验私有 Release，核对站点摘要、磁盘清单、当前与上一版的独立双站验收和兼容基线、固定清单。旧包没有完整线上记录时，只认可它的恢复结果，不把它冒充为已验收的回滚目标。原始 WordPress、未知目录及备份不参与。
+
+由非特权站点账号运行已安装的固定版本 `puller.py --retention-plan`，从标准输入传入仓库外的私有清单。清单包含 `schema=1`、两份稳定版的有序 `stable` 哈希、`pins`、按交接编号降序的 `restored` 数组。每项含 `zipSHA`、`attempt` 和 `row`。row 只含快照中的 hash、deployment、manifest、commit、run、controller、controllerAttempt、controllerCommit。输入摘要绑定整份清单。仅在核对输出、站外恢复、当前与前版身份、固定和排除项后按授权用相同输入执行 `puller.py --retention-apply <计划摘要>`。这个一次性入口不会重复初始化。计划中的 pins 在节点独立保留，私有电脑上新增的固定项不会自动传给节点。如需调整，先停用接收器并按维护流程同步，不能只修改离线清单。
+
+此后仅在原定时任务的空闲路径检查新版本。安装至少三分钟后，每六分钟最多查询一次独立验收。原发布器身份、版本哈希、清单和上一稳定版必须匹配。只有 verify-cn.yml 对同一发布器及尝试号执行完成且成功，确认两个正式域和服务，且该次尝试产生匹配的无正文摘要，才会替换稳定记录。静态文件和自动生成的配置在同一把锁内复核，候选先改名再清理。验收失败、未完成、重复包、固定版本、冲突、额外文件、异常链接或不连续的升级均不会触发对应目录的删除。验收未完成又发下一版时先保留现场，维护者须对照两次交接恢复连续性。已稳定时不增加 API 请求。保留七天旧 JS/CSS 的机制独立运行。
+
+紧急暂停轮换时由维护者停用 timer 并等待 service 空闲。若存在 `.activation.json`、`.last-failure.json`、`.retention-hold`、`.building-*` 或 `.retiring-*`，先核对 active、last-success、.retention.json、私有恢复记录和现场，禁止根据目录时间批量删除。失败只影响轮换，不能据此重复发布网站。
 
 ## 本地与 CI 验证
 
