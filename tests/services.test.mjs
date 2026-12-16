@@ -64,6 +64,76 @@ test('full sealed IDs are batched for both Worker counters; real Artalk config/p
   assert.deepEqual(calls.filter(c=>new URL(c.url).pathname.startsWith('/dist/')).map(c=>new URL(c.url).pathname),Array(3).fill(ARTALK_ASSETS.map(a=>a.path)).flat());
 });
 
+test('two list readers keep origins isolated and visit each sorted key exactly once',async()=>{
+  const f=fixture(),calls=[],mock=server(calls);
+  f.pageKeys.push('/12/','/105/','/notes/#note-2','/13/');
+  const keys=[...new Set(f.pageKeys)].sort();
+  let active=0,peak=0,mixed=false,current;
+  const r=await verifyServices({...f,fetchImpl:async(url,opts)=>{
+    const origin=opts.headers.Origin;
+    const list=new URL(url).pathname==='/api/v2/comments';
+    if(active&&(!list||current!==origin))mixed=true;
+    if(!list)return mock(url,opts);
+    current=origin;
+    peak=Math.max(peak,++active);
+    const data=mock(url,opts);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return data;
+  }});
+  assertServicesReceipt(r,{...f,now:f.now()});
+  assert.equal(peak,2);assert.equal(active,0);assert.equal(mixed,false);
+  const lists=calls.filter(c=>new URL(c.url).pathname==='/api/v2/comments');
+  assert.deepEqual(lists.map(c=>[c.headers.Origin,new URL(c.url).searchParams.get('page_key')]),
+    r.origins.flatMap(origin=>keys.map(k=>[origin,k])));
+  for(const c of lists){
+    assert.equal(c.method,'GET');assert.equal(c.credentials,'omit');
+    assert.equal(new URL(c.url).searchParams.get('limit'),'1');
+    assert.equal(new URL(c.url).searchParams.get('flat_mode'),'true');
+  }
+});
+
+test('on a bad list, drain the in-flight peer, preserve the first failure and stop issuing requests',async()=>{
+  for(const fault of ['http-429','http-503','cors-origin','artalk-page','network-or-timeout']){
+    const f=fixture(),calls=[],started=[];
+    f.pageKeys=['/1/','/2/','/3/','/4/'];
+    let drained=false;
+    const mock=server(calls,(u,o)=>{
+      if(u.pathname!=='/api/v2/comments')return;
+      const key=u.searchParams.get('page_key');started.push(key);
+      if(key==='/1/')return new Promise(resolve=>setImmediate(()=>{
+        drained=true;
+        if(fault==='http-503')resolve(response({private:'do not publish'},o,{status:502}));
+        else resolve(response({comments:[],count:0,roots_count:0,page:{key,site_name:'stefanzhang.com'}},o));
+      }));
+      if(fault==='network-or-timeout')throw Error('do not publish');
+      if(fault==='cors-origin')return response({},'*');
+      if(fault==='artalk-page')return response({comments:[],count:0,roots_count:0,page:{key:'/1/',site_name:'stefanzhang.com'}},o);
+      return response({},o,{status:Number(fault.slice(-3))});
+    });
+    const r=await verifyServices({...f,fetchImpl:mock});
+    assert.equal(drained,true);assert.deepEqual(started,['/1/','/2/']);
+    assert.equal(r.passed,false);assert.equal(r.checks.artalkPages,fault==='http-503'?0:1);
+    assert.deepEqual(r.failures,[{origin:r.origins[0],check:'artalk-page',code:fault}]);
+    assert.ok(!JSON.stringify(r).includes('do not publish'));
+    assert.ok(calls.every(c=>c.headers.Origin===r.origins[0]));
+    assert.throws(()=>assertServicesReceipt(r,{...f,now:f.now()}));
+  }
+});
+
+test('each list reader observes the same total deadline, including the last odd page',async()=>{
+  const f=fixture(),calls=[];
+  let clock=f.now();
+  const mock=server(calls,u=>{
+    if(u.pathname==='/api/v2/comments'&&u.searchParams.get('page_key')==='/2/')clock+=300001;
+  });
+  const r=await verifyServices({...f,now:()=>clock,pageKeys:['/1/','/2/','/3/'],fetchImpl:mock});
+  assert.equal(r.passed,false);
+  assert.equal(r.failures[0].code,'total-time-limit');
+  assert.equal(r.checks.artalkPages,2);
+  assert.equal(calls.filter(c=>c.url.includes('/api/v2/comments')).length,2);
+});
+
 test('network errors, unknown/missing IDs, bad counts and schema, wrong CORS, and JS-only responses fail closed without response content',async()=>{
   const mutations=[
     ()=>{throw Error('private backend error do-not-publish@example.test');},

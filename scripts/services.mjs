@@ -158,6 +158,30 @@ async function readJSON(fetchImpl, url, origin, timeoutMs) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ServiceError('invalid-json'); }
 }
 
+// Keep origins sequential. Stop assigning work on the first failed read and
+// let the other reader finish before returning a receipt or changing origin.
+async function checkCommentPages(keys, validate) {
+  const started=performance.now(),elapsed=[];
+  let next=0,failure;
+  async function worker() {
+    try {
+      while (!failure && next<keys.length) {
+        const start=performance.now();
+        await validate(keys[next++]);
+        elapsed.push(performance.now()-start);
+      }
+    } catch (error) {
+      failure??=error instanceof ServiceError ? error : new ServiceError('invalid-response');
+    }
+  }
+  await Promise.all([worker(),worker()]);
+  if (failure) throw failure;
+  const wallMs=Math.round(performance.now()-started);
+  elapsed.sort((a,b)=>a-b);
+  return {pages:elapsed.length,wallMs,busyMs:Math.round(elapsed.reduce((sum,n)=>sum+n,0)),
+    p95Ms:Math.round(elapsed[Math.ceil(elapsed.length*.95)-1]),maxMs:Math.round(elapsed.at(-1))};
+}
+
 export async function verifyServices({record,policy,env,pageKeys,fetchImpl=fetch,now=()=>Date.now(),timeoutMs=10000,assetVerifier=verifyArtalkAsset}) {
   const inventory=serviceInventory(record,policy,pageKeys),started=now();
   const receipt={...binding(record,policy,env,pageKeys),startedAt:new Date(started).toISOString(),verifiedAt:null,passed:false,
@@ -197,15 +221,17 @@ export async function verifyServices({record,policy,env,pageKeys,fetchImpl=fetch
       }
       // v2.10.1 comment_list.go uses FindPage; absent pages are constructed but
       // never saved. Do not use /pages/fetch, which creates pages/increments PV.
-      for(const pageKey of inventory.pageKeys) {
-        check='artalk-page';
+      check='artalk-page';
+      const timings=await checkCommentPages(inventory.pageKeys,async pageKey=>{
         const query=new URLSearchParams({site_name:'stefanzhang.com',page_key:pageKey,limit:'1',flat_mode:'true'});
         const data=await read(ENDPOINTS.artalk+'/api/v2/comments?'+query);
         if(!object(data)||!validCommentList(data.comments,pageKey)||!count(data.count)||!count(data.roots_count)||
            data.count<data.comments.length||data.roots_count>data.count||data.page?.key!==pageKey||data.page?.site_name!=='stefanzhang.com')
           throw new ServiceError('artalk-page');
         receipt.checks.artalkPages++;
-      }
+      });
+      // Aggregates only, in fixed origin order. Timing is not acceptance evidence.
+      if (env.GITHUB_ACTIONS==='true') console.error('Comment list timings (ms)',JSON.stringify(timings));
     }
     // Match iframe navigation: no Origin/credentials and no script execution.
     // Accept is deliberately text/html; a default Node request missed this drift.
