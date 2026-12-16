@@ -71,12 +71,18 @@ test('CN HTTP verifies every query and health without adding health to sealed fi
  assert.equal(r.receipt.timing.slowResources.length,1);assert.equal(r.receipt.timing.slowResources[0].url,'/');
  assert.equal(r.receipt.timing.slowResources[0].bytes,Buffer.byteLength('sealed fixture'));
  assert.ok(r.receipt.timing.slowResources[0].ttfbMs>=0);
+ const {resources,legacy}=r.receipt.timing.network;
+ assert.equal(resources.requests,1);assert.equal(resources.items,1);
+ assert.equal(legacy.requests,780);assert.equal(legacy.items,390);
+ assert.equal(legacy.status['2xx'],390);assert.equal(legacy.status['3xx'],390);
+ assert.equal(legacy.connections,null); // The fixture replaces fetch and opens no sockets.
 });
 
 test('old canonical publication still verifies queries while Pages and local omit host-only queries/health',async t=>{
  const f=await fixture(t);const old={...config};delete old.publicationOrigin;
  for(const options of [{base:com,config:old},{base:com,config:{...config,publicationOrigin:com}},{base:preview},{base:'http://127.0.0.1:4330',local:true}]){
   const r=await f.run(options);assert.equal(r.result.status,0,r.result.stderr);assert.equal(r.receipt.legacyUrlsChecked,options.base===com?390:1);assert.equal(r.calls.some(c=>new URL(c.url).pathname==='/healthz'),false);
+  assert.equal(!!r.receipt.timing.network,options.base===com);
  }
 });
 
