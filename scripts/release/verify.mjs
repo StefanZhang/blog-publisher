@@ -1,4 +1,5 @@
 import {forTargets} from '../lib/independent-targets.mjs';
+import {observeReads} from '../lib/observe-reads.mjs';
 import {checkAliasManifest,pagesPair} from '../lib/pages-pair.mjs';
 import {waitForAttachmentRoutes} from '../lib/pages-readiness.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';
@@ -59,11 +60,11 @@ const started=performance.now(),slowResources=[];
 const urls=Object.entries(record.files).filter(([name])=>!['_headers','_redirects','_worker.js','_routes.json'].includes(name));
 const encodePath=name=>name.split('/').map(encodeURIComponent).join('/');
 const mimeFor=name=>/\.(png|jpe?g|webp|avif|gif)$/i.test(name)?'image/':name.endsWith('.css')?'text/css':name.endsWith('.js')?'javascript':name.endsWith('.html')?'text/html':null;
-await forEachResource(urls,cn,async([name,meta])=>{
+const resources=await observeReads(target,(read,done)=>forEachResource(urls,cn,async([name,meta])=>{
  const requestStarted=performance.now();let ttfbMs=null;
  const route=name==='index.html'?'/':name.endsWith('/index.html')?'/'+encodePath(name.slice(0,-10)):'/'+encodePath(name.endsWith('.html')?name.slice(0,-5):name);
  try{
-  const r=await fetch(new URL(route,base),{redirect:'manual',signal:AbortSignal.timeout(resourceTimeoutMs(meta.bytes))});
+  const r=await read(new URL(route,base),{redirect:'manual',signal:AbortSignal.timeout(resourceTimeoutMs(meta.bytes))});
   ttfbMs=Math.round(performance.now()-requestStarted);
   if(r.status!==200)throw new Error('HTTP '+r.status);
   if(!hasLocalImagePolicy(r.headers.get('content-security-policy')))throw new Error('Missing or permissive local-only image CSP');
@@ -74,20 +75,23 @@ await forEachResource(urls,cn,async([name,meta])=>{
    if(/^(?:_astro|images\/opt)\//.test(name)&&!(/immutable/.test(r.headers.get('cache-control')||'')&&/max-age=31536000/.test(r.headers.get('cache-control')||'')))throw new Error('Missing immutable asset cache policy');
   }
  }catch(error){failures.push({url:route,error:error.message});}
- slowResources.push({url:route,bytes:meta.bytes,ttfbMs,durationMs:Math.round(performance.now()-requestStarted)});
+ const durationMs=Math.round(performance.now()-requestStarted);
+ done(durationMs);
+ slowResources.push({url:route,bytes:meta.bytes,ttfbMs,durationMs});
  slowResources.sort((a,b)=>b.durationMs-a.durationMs);slowResources.length=Math.min(slowResources.length,5);
  checked++;if(checked%500===0)console.log('verified files',checked,'/',urls.length);
-});
+}));
 const resourcesMs=Math.round(performance.now()-started),legacyStarted=performance.now();
 // .com Zone redirects and .cn local routing must both cover historical queries.
 // Pages preview and the development server do not implement these host rules.
 if(target.queries)cases.push(...JSON.parse(await fs.readFile(path.join(release,'query-urls.json'),'utf8')));
-await forEachConcurrent(cases,cn?cnReadLimit:6,async c=>{
+const routes=await observeReads(target,(read,done)=>forEachConcurrent(cases,cn?cnReadLimit:6,async c=>{
+ const requestStarted=performance.now();
  let url=new URL(c.url,base),response;const seen=new Set();let redirects=0;
  try{
   for(let hop=0;hop<10;hop++){
    if(seen.has(url.href))throw new Error('Redirect loop');seen.add(url.href);
-   response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+   response=await read(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
    if(![301,302,303,307,308].includes(response.status))break;
    redirects++;const location=response.headers.get('location');await response.body?.cancel();url=new URL(location,url);
    if(url.origin!==base.origin)throw new Error('Unexpected cross-origin redirect');
@@ -97,7 +101,8 @@ await forEachConcurrent(cases,cn?cnReadLimit:6,async c=>{
   if(url.hash){if(!(await response.text()).includes('id="'+decodeURIComponent(url.hash.slice(1))+'"'))throw new Error('Missing legacy fragment');}
   else await response.body?.cancel();
  }catch(error){failures.push({url:c.url,error:error.message});}
-});
+ done(performance.now()-requestStarted);
+}));
 const legacyMs=Math.round(performance.now()-legacyStarted);
 try{const r=await fetch(new URL('/__release_missing_'+record.artifactHash.slice(0,12),base),{redirect:'manual',signal:AbortSignal.timeout(15000)});if(r.status!==404)throw new Error('Missing page does not return 404');await r.body?.cancel();}catch(error){failures.push({url:'missing-page',error:error.message});}
 try{await verifyTargetHealth(target);}catch(error){failures.push({url:'/healthz',error:error.message});}
@@ -118,6 +123,7 @@ if(full){
  }catch(error){failures.push({url:record.config.artalkServer,error:error.message});}
 }
 const receipt={schema:1,kind:local?'local':'remote',scope:full?'full':'static',releaseHash:record.artifactHash,base:base.origin,verifiedAt:new Date().toISOString(),filesChecked:checked,legacyUrlsChecked:cases.length,timing:{readiness,scanStartedAt,resourcesMs,legacyMs,slowResources},services,failures,passed:!failures.length};
+if(resources)receipt.timing.network={resources,legacy:routes};
 const file=path.join(release,'verified-'+label+'.json');await atomicJson(file,receipt);
 console.log(label,'files',checked,'legacy URLs',cases.length,'failures',failures.length,'scope',receipt.scope,'kind',receipt.kind);
 for(const f of failures.slice(0,20))console.error(f.url,f.error);
