@@ -25,7 +25,7 @@
   },
   "sourceFileHashes": {
     ".nvmrc": "9185b9f67843cabfa8054f65ce47ce0b52036b0bfe07ae5a6b834d97cc127140",
-    "package-lock.json": "726d62cbb798bd0ca3f5c07e09a4409cff4bab8dbd9c9ff54ee7c867bdd6e831",
+    "package-lock.json": "f11c6fac340dc9f196b2f87b0c7648630ee94f55a5c43b1217da57aa9eedc647",
     "scripts/optimize-images.mjs": "34ef9b1d386e73103c740057997b1b4f946dea8cfb1ef1236b853b77f6f0407c",
     ".github/workflows/deploy.yml": "f9f81b67ab26aa3d0c3768e8728987587f4f35fd632c55bdae9d3462b7b91938",
     "scripts/release/archive.mjs": "264eba41f48ed3857beb9a5d2c76ab545d94aaa0cbc1d4fddd58dcb7d643f0d2",
@@ -38,7 +38,7 @@
     "scripts/check-notes-images.mjs": "296afd6b7641057c484978ea80bbb371e1f5353f88d6988588b9ad98aa1c0181",
     "scripts/lib/notes-images.mjs": "0fd2af54b5ef519e0924954546f677ee80a3fda4f972e3097e4f3e3a4563b65e",
     "scripts/release/content-approval.mjs": "acc6ea8aa382dff1ac9bbb395085e7ed136cc2f004a526abd6fee4b05a872a24",
-    "package.json": "ae9f6aab13065b3c768ad0ed81e9671f9aeedbe1b4e03c6a8c6273721775ef15",
+    "package.json": "3e4321af1fe08488cd83faca5754de93fef2e38b6dd86ce7bb97aeb5a31ac888",
     "scripts/check-image-identities.mjs": "579a6fec138b0a43d42850b97cf479ad42b90d3b3f1876de83fdd01c06e9257d",
     "scripts/check-image-fidelity.mjs": "d4d2edb25ca395a468d0d2de71a00036a99ede67b7d8c74f4c42622d904d6be0",
     "scripts/lib/image-compat.mjs": "001ee6c233b182632d5607bac72615fedab60323bd6393022f681d5e3e5a19f0",
